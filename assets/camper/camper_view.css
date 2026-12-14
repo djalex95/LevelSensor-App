@@ -17,11 +17,11 @@ model-viewer { --poster-color: transparent;
   transform: translate(-50%, -50%);
   touch-action: none; overflow: visible;
 }
-/* Feld mit Name und Wert rechts neben dem Punkt; layout() verschiebt es
-   senkrecht, wenn es ein anderes Feld ueberdecken wuerde. */
+/* Feld mit Name und Wert; layout() legt es per transform neben das
+   Fahrzeug (Ursprung = Mitte des Punkts). */
 .spot .box {
-  position: absolute; left: 15px; top: 50%;
-  transform: translateY(-50%);
+  position: absolute; left: 6px; top: 6px;
+  transform: translate(10px, -50%);
   display: flex; flex-direction: column; text-align: left;
   padding: 3px 8px; border-radius: 10px; overflow: hidden;
   border: 1.5px solid rgba(255, 255, 255, 0.9);
@@ -31,7 +31,8 @@ model-viewer { --poster-color: transparent;
 }
 .spot .lead {
   display: none; position: absolute; left: 6px; top: 6px;
-  height: 1.5px; background: rgba(255, 255, 255, 0.9);
+  height: 1.5px; background: rgba(90, 100, 112, 0.95);
+  box-shadow: 0 0 0 0.75px rgba(255, 255, 255, 0.7);
   transform-origin: 0 50%; pointer-events: none;
 }
 .spot .bar {
@@ -55,3 +56,5 @@ model-viewer { --poster-color: transparent;
 .spot.held .box, .spot.dimming .box { border-color: #ffd54f; }
 .spot.dimming .bar { background: rgba(255, 213, 79, 0.5); }
 body.editing model-viewer { cursor: crosshair; }
+/* unsichtbare Eckpunkte fuer den Fahrzeugumriss */
+.bb { width: 0; height: 0; pointer-events: none; }

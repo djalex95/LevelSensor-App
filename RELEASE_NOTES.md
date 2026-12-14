@@ -24,9 +24,9 @@ Gerät kommt der LED-Dimmer dazu.
   weichen Schatten), in dem
   Lichtkanäle und Füllstandsensoren als Markierungen mit ihrem Zustand
   sitzen. Antippen schaltet ein Licht, Halten und seitlich Wischen dimmt
-  es, Halten ohne Wischen öffnet die Detailseite. Liegen Markierungen eng
-  beieinander, weichen die Felder einander aus und zeigen per Linie auf
-  ihren Punkt. Über den Stift werden die Module platziert: Modul wählen,
+  es, Halten ohne Wischen öffnet die Detailseite. Die Felder liegen neben
+  dem Fahrzeug (Reihen oben/unten im Hochformat, Spalten links/rechts im
+  Querformat) und zeigen per Linie auf ihren Punkt im Modell. Über den Stift werden die Module platziert: Modul wählen,
   Stelle im Camper antippen. Die Positionen bleiben auf dem Handy
   gespeichert. Braucht Android 7.0 oder neuer.
 - Intern: Aufbau für mehrere Gerätetypen (`lib/core`, `lib/devices`).
