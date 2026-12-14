@@ -5,8 +5,10 @@ Ausgabe: assets/camper/camper.glb (glTF 2.0, binaer, ohne Texturen).
 
 Ein Kastenwagen mit Aufstelldach. Die Aussenhaut ist halbdurchsichtig
 (alphaMode BLEND) mit dunklen Kanten, damit man den Innenraum sieht: Bett
-hinten mit Stauraum (Frischwassertank, Batterie), Kueche links, Sitzbank
-mit Tisch, Fahrerhaus, Grauwassertank unter dem Boden.
+hinten mit Stauraum (Frischwassertank, Batterie), Kueche mit
+Haengeschrank auf der Beifahrerseite, auf der Fahrerseite Nasszelle und
+davor die Sitzbank mit Haengeschrank und Tisch, Fahrerhaus, Grauwassertank
+unter dem Boden.
 
 Koordinaten in Metern: x = Laenge (Front bei +x), y = Hoehe, z = Breite.
 Die App speichert die Positionen der Markierungen in diesen Koordinaten.
@@ -59,6 +61,7 @@ MATTRESS = material('Matratze', (0.86, 0.87, 0.92))
 CABINET = material('Moebel', (0.93, 0.93, 0.91))
 FABRIC = material('Polster', (0.33, 0.44, 0.60))
 SEAT = material('Sitze', (0.22, 0.22, 0.25))
+WETROOM = material('Nasszelle', (0.66, 0.78, 0.86))
 FRESH = material('Frischwasser', (0.20, 0.52, 0.92))
 GREY = material('Grauwasser', (0.48, 0.48, 0.44))
 BATTERY = material('Batterie', (0.16, 0.16, 0.16))
@@ -202,16 +205,22 @@ add('Matratze', MATTRESS, box(-2.62, -1.58, 1.05, 1.22, -I + 0.02, I - 0.02))
 add('Frischwassertank', FRESH, box(-2.50, -1.90, 0.50, 0.90, 0.10, 0.88))
 add('Batterie', BATTERY, box(-2.50, -2.10, 0.50, 0.76, -0.88, -0.45))
 
-# Kueche links (z negativ)
-add('Kuechenblock', CABINET, box(-1.45, 0.05, 0.50, 1.35, -I, -0.40))
-add('Arbeitsplatte', WOOD, box(-1.47, 0.07, 1.35, 1.39, -I, -0.38))
-add('Oberschraenke', CABINET, box(-1.45, 0.05, 1.85, 2.22, -I, -0.66))
+# Seiten: Blick nach vorn (+x), oben +y -> rechts = +z (Beifahrerseite,
+# Schiebetuer), links = -z (Fahrerseite).
 
-# Sitzgruppe rechts
-add('Sitzbank', FABRIC, box(0.25, 0.85, 0.50, 0.95, -0.10, I))
-add('Lehne', FABRIC, box(0.25, 0.38, 0.95, 1.55, -0.10, I))
-add('Tisch', WOOD, box(-0.45, 0.15, 1.00, 1.05, 0.15, 0.85))
-add('Tischbein', CABINET, box(-0.20, -0.10, 0.50, 1.00, 0.45, 0.55))
+# Kueche auf der Beifahrerseite, Haengeschrank darueber
+add('Kuechenblock', CABINET, box(-1.45, 0.30, 0.50, 1.35, 0.40, I))
+add('Arbeitsplatte', WOOD, box(-1.47, 0.32, 1.35, 1.39, 0.38, I))
+add('Haengeschrank Kueche', CABINET, box(-1.45, 0.30, 1.85, 2.22, 0.64, I))
+
+# Fahrerseite: Nasszelle bis zum Dach, davor die Sitzbank (Blick nach
+# vorn) mit Haengeschrank darueber, Tisch vor der Bank
+add('Nasszelle', WETROOM, box(-0.90, 0.00, 0.50, 2.26, -I, -0.12))
+add('Sitzbank', FABRIC, box(0.05, 0.65, 0.50, 0.95, -I, -0.10))
+add('Lehne', FABRIC, box(0.05, 0.18, 0.95, 1.55, -I, -0.10))
+add('Haengeschrank Sitzbank', CABINET, box(0.05, 0.65, 1.85, 2.22, -I, -0.64))
+add('Tisch', WOOD, box(0.72, 1.18, 1.00, 1.05, -0.85, -0.20))
+add('Tischbein', CABINET, box(0.90, 1.00, 0.50, 1.00, -0.55, -0.45))
 
 # Fahrerhaus
 for side, (z0, z1) in (('links', (-0.85, -0.25)), ('rechts', (0.25, 0.85))):
