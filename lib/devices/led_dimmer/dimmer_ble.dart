@@ -73,15 +73,20 @@ class DimmerLink extends ProteusLink {
   /// Werksreset setzen einen Zielzustand und sind wiederholbar). Auf BUSY
   /// folgt nach 100 ms ein neuer Versuch. Der Status der Antwort wird nicht
   /// bewertet; das macht der Aufrufer.
+  ///
+  /// [timeout] gilt je Versuch (BEGIN löscht den Flash und braucht bis
+  /// etwa 1 s, FINISH prüft das ganze Image).
   Future<DimmerMessage> request(int op,
-      [List<int> args = const [], bool repeatable = true]) {
-    final run = _queue.then((_) => _request(op, args, repeatable));
+      [List<int> args = const [],
+      bool repeatable = true,
+      Duration timeout = const Duration(seconds: 1)]) {
+    final run = _queue.then((_) => _request(op, args, repeatable, timeout));
     _queue = run.then((_) {}, onError: (_) {});
     return run;
   }
 
   Future<DimmerMessage> _request(
-      int op, List<int> args, bool repeatable) async {
+      int op, List<int> args, bool repeatable, Duration timeout) async {
     var timeouts = 0;
     var busy = 0;
     while (true) {
@@ -98,7 +103,7 @@ class DimmerLink extends ProteusLink {
       }
       DimmerMessage m;
       try {
-        m = await c.future.timeout(const Duration(seconds: 1));
+        m = await c.future.timeout(timeout);
       } on TimeoutException {
         _pending.remove(seq);
         if (repeatable && ++timeouts < 2) continue;

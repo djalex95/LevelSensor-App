@@ -1,17 +1,23 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/device_registry.dart';
+import '../../core/github_releases.dart';
 import '../../ui/dev_mode.dart';
 import 'dimmer_connection.dart';
 import 'dimmer_page.dart' show formatAmps, formatVolts, levelPercent;
 import 'dimmer_protocol.dart';
+import 'dimmer_update.dart';
 
 /// Einstellungen eines LED-Dimmers: Name, Kanäle, Startverhalten,
 /// NMEA 2000, Sicherheit, Info, Werksreset.
 class DimmerSettingsPage extends StatefulWidget {
-  const DimmerSettingsPage({super.key, required this.conn});
+  const DimmerSettingsPage(
+      {super.key, required this.conn, required this.registry});
 
   final DimmerConnection conn;
+  final DeviceRegistry registry;
 
   @override
   State<DimmerSettingsPage> createState() => _DimmerSettingsPageState();
@@ -41,12 +47,23 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
   final Map<int, double> _tripDrag = {};
   double? _pwmDrag;
 
+  // Firmware-Update
+  List<FirmwareAsset> _fwAssets = [];
+  FirmwareAsset? _fwSel;
+  bool _fwLoading = false;
+  String? _fwError;
+  String? _updStatus;
+  double _updProgress = 0;
+  bool _updDone = false;
+
   bool get _ready => c.connected && c.loaded && !c.bootloaderMode;
 
   @override
   void initState() {
     super.initState();
     c.addListener(_onConn);
+    _fwAssets = DimmerConnection.fwAssets;
+    if (_fwAssets.isNotEmpty) _fwSel = _fwAssets.first;
     _seed();
   }
 
@@ -110,11 +127,24 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final hasConfig = c.has(DimmerCap.config);
-    return Scaffold(
+    return PopScope(
+      canPop: !c.updateRunning,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _snack('Bitte warten, bis das Update fertig ist.');
+      },
+      child: Scaffold(
       appBar: AppBar(title: Text('Einstellungen – ${c.tileName}')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
+          if (c.has(DimmerCap.update) || c.bootloaderMode || c.updateRunning)
+            _section(
+              icon: Icons.system_update,
+              title: 'Firmware-Update',
+              child: _updateBody(),
+              initiallyExpanded:
+                  c.updateAvailable || c.bootloaderMode || c.updateRunning,
+            ),
           if (!_ready)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -172,6 +202,7 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
             ),
         ],
       ),
+      ),
     );
   }
 
@@ -179,6 +210,7 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
     required IconData icon,
     required String title,
     required Widget child,
+    bool initiallyExpanded = false,
   }) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -187,6 +219,7 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        initiallyExpanded: initiallyExpanded,
         children: [child],
       ),
     );
@@ -198,6 +231,207 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
             style:
                 TextStyle(color: Theme.of(context).hintColor, fontSize: 12)),
       );
+
+  // -------------------------------------------------------- Firmware-Update
+
+  bool get _canUpdate =>
+      c.connected &&
+      c.info != null &&
+      !c.updateRunning &&
+      (c.has(DimmerCap.update) || c.bootloaderMode);
+
+  Widget _updateBody() {
+    final i = c.info;
+    final running = c.updateRunning;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (i != null)
+          Text(c.bootloaderMode
+              ? 'Der Dimmer ist im Bootloader ${c.bootloaderVersion ?? ''} '
+                  'und wartet auf eine Firmware.'
+              : 'Installiert: Firmware ${i.appVersionText}, Bootloader '
+                  '${i.bootVersion == 0 ? 'keiner' : i.bootVersionText}'),
+        if (c.updateAvailable && c.latestVersion != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Neue Firmware ${c.latestVersion} verfügbar.',
+                style: TextStyle(color: Theme.of(context).colorScheme.primary)),
+          ),
+        if (_updStatus != null) ...[
+          const SizedBox(height: 10),
+          Text(_updStatus!),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(value: running ? _updProgress : (_updDone ? 1 : null)),
+          if (running)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: c.cancelUpdate,
+                child: const Text('Abbrechen'),
+              ),
+            ),
+        ],
+        if (!running) ...[
+          const SizedBox(height: 12),
+          if (_fwAssets.isNotEmpty)
+            DropdownButton<FirmwareAsset>(
+              isExpanded: true,
+              value: _fwSel,
+              items: [
+                for (final a in _fwAssets)
+                  DropdownMenuItem(
+                      value: a,
+                      child: Text('${a.label}  (${a.assetName})',
+                          overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (a) => setState(() => _fwSel = a),
+            ),
+          if (_fwError != null) _hintText(_fwError!),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: _fwLoading
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.cloud_download_outlined),
+                  label: Text(_fwAssets.isEmpty
+                      ? 'Releases laden'
+                      : 'Neu laden'),
+                  onPressed: _fwLoading ? null : _loadReleases,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _canUpdate && _fwSel != null
+                      ? _installRelease
+                      : null,
+                  child: const Text('Installieren'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.folder_open),
+            label: const Text('.ldimg-Datei wählen und installieren'),
+            onPressed: _canUpdate ? _installFile : null,
+          ),
+          _hintText('Der Dimmer startet für das Update in den Bootloader '
+              'neu, alle Kanäle sind dabei etwa eine Minute aus. Die App '
+              'verbindet sich danach selbst neu. Bricht das Update ab, '
+              'bleibt der Dimmer im Bootloader und das Update lässt sich '
+              'einfach wiederholen.'),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _loadReleases() async {
+    setState(() {
+      _fwLoading = true;
+      _fwError = null;
+    });
+    try {
+      final assets =
+          await DimmerConnection.fwRepo.fetchAssets('.ldimg');
+      DimmerConnection.fwAssets = assets;
+      _fwAssets = assets;
+      _fwSel = assets.isNotEmpty ? assets.first : null;
+      if (assets.isEmpty) _fwError = 'Kein Release mit .ldimg-Datei gefunden.';
+    } catch (e) {
+      _fwError = 'Releases nicht abrufbar ($e). Ist das Firmware-Repository '
+          'öffentlich? Sonst die .ldimg-Datei aufs Handy kopieren und '
+          'unten wählen.';
+    }
+    if (mounted) setState(() => _fwLoading = false);
+  }
+
+  Future<void> _installRelease() async {
+    final a = _fwSel;
+    if (a == null) return;
+    setState(() {
+      _updStatus = 'Lade ${a.assetName}…';
+      _updDone = false;
+    });
+    try {
+      final bytes = await GithubReleases.download(a.url);
+      await _install(bytes, a.assetName);
+    } catch (e) {
+      if (mounted) setState(() => _updStatus = 'Download fehlgeschlagen: $e');
+    }
+  }
+
+  Future<void> _installFile() async {
+    try {
+      final res = await FilePicker.platform
+          .pickFiles(withData: true, type: FileType.any);
+      final f = res?.files.single;
+      if (f == null || f.bytes == null) return;
+      if (!f.name.toLowerCase().endsWith('.ldimg')) {
+        return _snack('Bitte eine .ldimg-Datei wählen (nicht .hex oder .bin).');
+      }
+      await _install(f.bytes!, f.name);
+    } catch (e) {
+      _snack('Datei konnte nicht gelesen werden: $e');
+    }
+  }
+
+  Future<void> _install(Uint8List bytes, String name) async {
+    LdImage img;
+    try {
+      img = LdImage.parse(bytes);
+    } on DimmerUpdateError catch (e) {
+      if (mounted) setState(() => _updStatus = '$name: ${e.message}');
+      return;
+    }
+    final cur = c.bootloaderMode ? null : c.info?.appVersionText;
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Firmware installieren?'),
+        content: Text('$name\nVersion ${img.versionText}'
+            '${cur != null ? ' (installiert: $cur)' : ''}\n\n'
+            'Alle Kanäle sind während des Updates aus. Die App in dieser '
+            'Zeit bitte im Vordergrund lassen.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Abbrechen')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Installieren')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) {
+      setState(() => _updStatus = null);
+      return;
+    }
+    setState(() {
+      _updStatus = 'Update startet…';
+      _updProgress = 0;
+      _updDone = false;
+    });
+    try {
+      await c.runUpdate(img, widget.registry, (st, p) {
+        if (mounted) {
+          setState(() {
+            _updStatus = st;
+            _updProgress = p;
+          });
+        }
+      });
+      if (mounted) setState(() => _updDone = true);
+    } catch (e) {
+      if (mounted) setState(() => _updStatus = 'Update fehlgeschlagen: $e');
+    }
+  }
 
   // ------------------------------------------------------------ Gerätename
 

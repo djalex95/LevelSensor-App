@@ -89,7 +89,11 @@ class GithubReleases {
 
   const GithubReleases(this.owner, this.repo);
 
-  Future<List<FirmwareAsset>> fetchBinAssets() async {
+  Future<List<FirmwareAsset>> fetchBinAssets() => fetchAssets('.bin');
+
+  /// Wie [fetchBinAssets], für Dateien mit der Endung [extension]
+  /// (z. B. '.ldimg'), neueste Releases zuerst.
+  Future<List<FirmwareAsset>> fetchAssets(String extension) async {
     final uri = Uri.parse(
         'https://api.github.com/repos/$owner/$repo/releases?per_page=100');
     final resp = await http.get(uri, headers: {
@@ -110,7 +114,7 @@ class GithubReleases {
       final assets = (rel['assets'] as List<dynamic>?) ?? const [];
       for (final a in assets) {
         final name = a['name'] as String? ?? '';
-        if (name.toLowerCase().endsWith('.bin')) {
+        if (name.toLowerCase().endsWith(extension)) {
           final version = verRe.firstMatch(relName)?.group(0) ??
               verRe.firstMatch(name)?.group(0) ??
               relName;

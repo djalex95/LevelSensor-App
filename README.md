@@ -36,6 +36,9 @@ eigenen Ordner unter `lib/devices/`.
   Einstellungen (`dimmer_settings_page.dart`), Kachel und Typ
   (`dimmer_type.dart`). Erkannt wird ein Dimmer beim Suchen am Werksnamen
   `LED-Dimmer-…` oder an der Service-UUID im Advertisement.
+  Firmware-Update über BLE mit `.ldimg` (`dimmer_update.dart`, Schema 2
+  aus `CAN_UPDATE_PROTOCOL.md` in Op 0x30, Referenz `ble_update.py`):
+  Datei vom Handy oder aus den GitHub-Releases von `LED_DIMMER_FW`.
 
 Ein neuer Gerätetyp bekommt einen eigenen Ordner unter `lib/devices/` mit
 einer Unterklasse von `ProteusLink` (Profil + Empfangsweg), einer von

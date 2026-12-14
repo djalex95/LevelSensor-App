@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import '../../core/debug_log.dart';
 import '../../core/device_connection.dart';
+import '../../core/device_registry.dart';
+import '../../core/github_releases.dart';
 import 'dimmer_ble.dart';
 import 'dimmer_protocol.dart';
+import 'dimmer_update.dart';
 
 /// Ergebnis eines Befehls: Status der Antwort, bei Fehlern mit Text.
 class DimmerResult {
@@ -61,6 +65,14 @@ class DimmerConnection extends DeviceConnection {
 
   /// Grunddaten nach dem Verbinden vollständig gelesen.
   bool loaded = false;
+
+  /// Firmware-Releases des Dimmers (.ldimg), für alle Dimmer gemeinsam.
+  static const fwRepo = GithubReleases('djalex95', 'LED_DIMMER_FW');
+  static List<FirmwareAsset> fwAssets = [];
+
+  /// Laufendes Update (für Abbrechen), sonst null.
+  DimmerUpdater? _updater;
+  bool get updateRunning => _updater != null;
 
   int _liveUsers = 0;
   int? _lastEvt;
@@ -125,6 +137,10 @@ class DimmerConnection extends DeviceConnection {
       if (sec != null) security = DimmerSecurity.parse(sec);
       loaded = true;
       if (_liveUsers > 0) await _subscribe(1000);
+      if (!updateChecked) {
+        updateChecked = true;
+        _checkFirmwareUpdate();
+      }
     } catch (e) {
       addLog('Grunddaten nicht vollständig gelesen: $e');
     }
@@ -182,6 +198,67 @@ class DimmerConnection extends DeviceConnection {
       }
     }
   }
+
+  /// Neuere Firmware im GitHub-Release? Setzt den Hinweis an der Kachel.
+  Future<void> _checkFirmwareUpdate() async {
+    try {
+      if (fwAssets.isEmpty) fwAssets = await fwRepo.fetchAssets('.ldimg');
+      final cur = info?.appVersionText;
+      if (fwAssets.isEmpty || cur == null) return;
+      final latest = fwAssets.first.version; // neueste zuerst
+      setUpdateInfo(latest, isNewerVersion(latest, cur));
+    } catch (_) {/* offline, Repo privat o. ä. – still ignorieren */}
+  }
+
+  /// Grunddaten neu lesen (nach einem Update).
+  Future<void> reload() => _loadAll();
+
+  // ------------------------------------------------------------ Update
+
+  /// Spielt [image] per BLE ein. Während des Updates ruhen Auto-Reconnect
+  /// und Live-Werte; der Updater verbindet nach ENTER und BOOT selbst neu.
+  Future<void> runUpdate(LdImage image, DeviceRegistry registry,
+      void Function(String status, double progress) onProgress) async {
+    final active = registry.dfuActive;
+    if (active != null && active != this) {
+      throw DimmerUpdateError(
+          'Es läuft bereits ein Firmware-Update auf einem anderen Gerät.');
+    }
+    if (!connected || device == null) {
+      throw DimmerUpdateError('Nicht verbunden.');
+    }
+    final up = DimmerUpdater(_BleUpdateTransport(this), image,
+        onProgress: (st, p) {
+      addLog('Update: $st');
+      onProgress(st, p);
+    });
+    _updater = up;
+    dfuRunning = true;
+    registry.dfuActive = this;
+    notifyListeners();
+    DebugLog.add('Dimmer-Update ${image.versionText} auf $id gestartet');
+    try {
+      await up.run();
+      DebugLog.add('Dimmer-Update ${image.versionText} erfolgreich');
+      updateAvailable = false;
+    } catch (e) {
+      DebugLog.add('Dimmer-Update abgebrochen: $e');
+      rethrow;
+    } finally {
+      _updater = null;
+      dfuRunning = false;
+      registry.dfuActive = null;
+      notifyListeners();
+      if (connected) {
+        reload().catchError((_) {});
+      } else {
+        connect(manual: true).catchError((_) {});
+      }
+    }
+  }
+
+  /// Bricht ein laufendes Update vor dem nächsten Block ab.
+  void cancelUpdate() => _updater?.cancel();
 
   // ---------------------------------------------------------- Live-Werte
 
@@ -330,5 +407,50 @@ class DimmerConnection extends DeviceConnection {
   void dispose() {
     _evtSub?.cancel();
     super.dispose();
+  }
+}
+
+/// Update-Transport über den BLE-Kanal des Dimmers.
+class _BleUpdateTransport implements DimmerUpdateTransport {
+  _BleUpdateTransport(this.c);
+
+  final DimmerConnection c;
+
+  @override
+  int? get payload {
+    final d = c.device;
+    if (d == null) return null;
+    return d.mtuNow - 3;
+  }
+
+  @override
+  Future<DimmerMessage> request(int op, List<int> args,
+          {required bool repeatable, required Duration timeout}) =>
+      c.dimmer.request(op, args, repeatable, timeout);
+
+  /// Nach dem Neustart des Dimmers (ENTER, BOOT): Das Modul startet neu
+  /// und wirbt nach 1–2 s wieder. Bis zu 30 s lang neu verbinden.
+  @override
+  Future<void> reconnect() async {
+    final d = c.device!;
+    try {
+      await c.dimmer.disconnect();
+    } catch (_) {}
+    final end = DateTime.now().add(const Duration(seconds: 30));
+    Object? last;
+    while (DateTime.now().isBefore(end)) {
+      try {
+        await c.dimmer.connect(d);
+        if (c.dimmer.isConnected) {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          return;
+        }
+      } catch (e) {
+        last = e;
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    throw DimmerUpdateError('Der Dimmer ist nach dem Neustart nicht '
+        'zurückgekommen ($last).');
   }
 }

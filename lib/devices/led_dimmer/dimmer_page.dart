@@ -81,7 +81,8 @@ class _DimmerPageState extends State<DimmerPage> {
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Einstellungen',
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => DimmerSettingsPage(conn: c))),
+                builder: (_) =>
+                    DimmerSettingsPage(conn: c, registry: widget.registry))),
           ),
         ],
       ),
@@ -93,8 +94,9 @@ class _DimmerPageState extends State<DimmerPage> {
           if (c.bootloaderMode)
             _hint(Icons.system_update_alt,
                 'Der Dimmer ist im Update-Modus (Bootloader ${c.bootloaderVersion ?? '?'}). '
-                'Das Firmware-Update über die App kommt in einem späteren Schritt; '
-                'bis dahin per ble_update.py oder CAN.'),
+                'Das Update startest du in den Einstellungen (Zahnrad oben).'),
+          if (c.updateRunning)
+            _hint(Icons.system_update, 'Firmware-Update läuft…'),
           _statusStrip(),
           const SizedBox(height: 8),
           Row(
