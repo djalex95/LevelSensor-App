@@ -66,11 +66,11 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Fest auf die Version, mit der auch lokal gebaut wird. Neuere
-          # Flutter-Versionen verlangen u. U. ein neueres Gradle als im
-          # Projekt (3.50 z. B. Gradle >= 9.3.1, das Projekt hat 9.1.0).
+          # Fest auf die Version, mit der auch lokal gebaut und getestet
+          # wird. Neuere Flutter-Versionen verlangen oft neueres Gradle/AGP/
+          # Kotlin (android/settings.gradle.kts, gradle-wrapper.properties).
           # Beim Flutter-Update lokal hier mitziehen.
-          flutter-version: 3.44.4
+          flutter-version: 3.50.3
 
       - name: APK + AAB bauen
         run: |
