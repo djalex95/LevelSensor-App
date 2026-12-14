@@ -1,4 +1,4 @@
-## App 2.3.0 (in Arbeit)
+## App 2.3.0
 
 Aus LevelSense wird Campertronic: eine App für alle Geräte, als zweites
 Gerät kommt der LED-Dimmer dazu.

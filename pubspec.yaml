@@ -1,7 +1,7 @@
 name: fuellstand_app
 description: Campertronic – BLE-App für Campertronic-Geräte (Füllstandsensor, LED-Dimmer)
 publish_to: 'none'
-version: 2.3.0-dev+35
+version: 2.3.0+36
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
