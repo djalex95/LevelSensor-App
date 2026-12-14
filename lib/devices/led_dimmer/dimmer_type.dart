@@ -62,6 +62,7 @@ class LedDimmerType extends DeviceType {
     CamperSpotState state;
     String value;
     Future<String?> Function()? toggle;
+    Future<String?> Function(int level)? dim;
     if (!c.connected || c.bootloaderMode) {
       state = CamperSpotState.offline;
       value = c.connected ? 'Update-Modus' : 'getrennt';
@@ -83,6 +84,14 @@ class LedDimmerType extends DeviceType {
         final res = await c.setChannel(ch, turnOn);
         return res.ok ? null : '${c.channelLabel(ch)}: ${res.text}';
       };
+      if (!onOff) {
+        dim = (level) async {
+          final res = level <= 0
+              ? await c.setChannel(ch, false)
+              : await c.setChannel(ch, true, level.clamp(100, 10000));
+          return res.ok ? null : '${c.channelLabel(ch)}: ${res.text}';
+        };
+      }
     }
     return CamperModule(
       key: '${c.id}/ch${ch + 1}',
@@ -92,6 +101,8 @@ class LedDimmerType extends DeviceType {
       state: state,
       value: value,
       toggle: toggle,
+      level: r != null && r.on ? r.level : 0,
+      dim: dim,
     );
   }
 

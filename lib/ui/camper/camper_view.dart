@@ -15,7 +15,8 @@ import 'camper_spots.dart';
 /// 3D-Modell (assets/camper/camper.glb, erzeugt mit
 /// tools/make_camper_model.py), in dem die Module als Markierungen sitzen.
 ///
-/// Antippen schaltet ein Licht, langer Druck öffnet die Detailseite. Im
+/// Antippen schaltet ein Licht. Halten und seitlich wischen dimmt es,
+/// Halten ohne Wischen öffnet die Detailseite. Im
 /// Bearbeitungsmodus wählt man unten ein Modul und tippt auf die Stelle im
 /// Modell. Die Positionen speichert CamperSpots auf dem Handy.
 ///
@@ -119,6 +120,8 @@ class _CamperViewState extends State<CamperView> {
         'value': m.value,
         'state': m.state.css,
         'sel': _editing && m.key == _selected,
+        'dim': m.dim != null,
+        'level': m.level,
       });
     }
     await _run('camperSet(${jsonEncode(list)});');
@@ -147,13 +150,18 @@ class _CamperViewState extends State<CamperView> {
       case 'tap':
         final key = _domToKey[msg['id']];
         if (key != null) _tapSpot(key);
+      case 'hold':
+        HapticFeedback.mediumImpact();
+      case 'dim':
+        final key = _domToKey[msg['id']];
+        final level = msg['level'];
+        if (key != null && level is num && !_editing) {
+          _dimTo(key, level.round().clamp(0, 10000));
+        }
       case 'long':
         final key = _domToKey[msg['id']];
         final m = key == null ? null : _module(key);
-        if (m != null && !_editing) {
-          HapticFeedback.mediumImpact();
-          widget.onOpen(m.conn);
-        }
+        if (m != null && !_editing) widget.onOpen(m.conn);
       case 'place':
         _place(msg['p'], msg['n']);
       case 'miss':
@@ -177,6 +185,35 @@ class _CamperViewState extends State<CamperView> {
     HapticFeedback.selectionClick();
     final err = await toggle();
     if (err != null) _snack(err);
+  }
+
+  /// Gewünschte Helligkeit je Modul. Es läuft höchstens ein Befehl je
+  /// Modul; was beim Wischen dazwischen kommt, ersetzt nur den Wunsch, und
+  /// der letzte Wert wird immer noch gesendet.
+  final Map<String, int> _dimWant = {};
+  final Set<String> _dimBusy = {};
+
+  Future<void> _dimTo(String key, int level) async {
+    _dimWant[key] = level;
+    if (!_dimBusy.add(key)) return;
+    try {
+      int? sent;
+      while (_dimWant[key] != null && _dimWant[key] != sent) {
+        final want = _dimWant[key]!;
+        sent = want;
+        final m = _module(key);
+        final dim = m?.dim;
+        if (dim == null) break;
+        final err = await dim(want);
+        if (err != null) {
+          _snack(err);
+          break;
+        }
+      }
+    } finally {
+      _dimBusy.remove(key);
+      _dimWant.remove(key);
+    }
   }
 
   Future<void> _place(Object? p, Object? n) async {

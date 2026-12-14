@@ -27,6 +27,8 @@ class CamperModule {
     required this.state,
     this.value = '',
     this.toggle,
+    this.level = 0,
+    this.dim,
   });
 
   /// Dauerhafter Schlüssel für die gespeicherte Position, z. B.
@@ -46,4 +48,12 @@ class CamperModule {
   /// Antippen schaltet (Licht an/aus). Liefert eine Fehlermeldung oder
   /// null. Fehlt es, öffnet Antippen die Detailseite.
   final Future<String?> Function()? toggle;
+
+  /// Aktuelle Helligkeit 0..10000 (für das Dimmen per Wischen).
+  final int level;
+
+  /// Halten und seitlich wischen dimmt: Helligkeit 0..10000, 0 = aus.
+  /// Liefert eine Fehlermeldung oder null. Fehlt es, öffnet Halten die
+  /// Detailseite.
+  final Future<String?> Function(int level)? dim;
 }

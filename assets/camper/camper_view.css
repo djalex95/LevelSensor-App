@@ -6,31 +6,52 @@ model-viewer { --poster-color: transparent;
   /* Markierungen immer voll sichtbar, auch hinter Waenden (Modell ist
      durchsichtig) */
   --min-hotspot-opacity: 1; --max-hotspot-opacity: 1; }
+
+/* Der Knopf ist nur der Punkt an der Modellstelle. */
 .spot {
-  display: flex; align-items: center; gap: 5px;
-  padding: 3px 8px 3px 4px; border-radius: 14px;
+  position: relative; display: block; box-sizing: border-box;
+  width: 16px; height: 16px; padding: 0; margin: 0;
+  border: 2px solid rgba(255, 255, 255, 0.95); border-radius: 50%;
+  background: #8a8f96;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  touch-action: none; overflow: visible;
+}
+/* Feld mit Name und Wert rechts neben dem Punkt; layout() verschiebt es
+   senkrecht, wenn es ein anderes Feld ueberdecken wuerde. */
+.spot .box {
+  position: absolute; left: 15px; top: 50%;
+  transform: translateY(-50%);
+  display: flex; flex-direction: column; text-align: left;
+  padding: 3px 8px; border-radius: 10px; overflow: hidden;
   border: 1.5px solid rgba(255, 255, 255, 0.9);
-  background: rgba(32, 38, 46, 0.82); color: #fff;
+  background: rgba(32, 38, 46, 0.86); color: #fff;
   font-size: 12px; line-height: 1.15; white-space: nowrap;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-  transform: translate(-6px, -50%);
-  touch-action: none;
 }
-.spot .dot { width: 14px; height: 14px; border-radius: 50%;
-  background: #8a8f96; flex: none; }
-.spot .txt { display: flex; flex-direction: column; text-align: left; }
-.spot .lbl { font-weight: 600; max-width: 120px; overflow: hidden;
+.spot .lead {
+  display: none; position: absolute; left: 6px; top: 6px;
+  height: 1.5px; background: rgba(255, 255, 255, 0.9);
+  transform-origin: 0 50%; pointer-events: none;
+}
+.spot .bar {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  background: rgba(255, 213, 79, 0.28); pointer-events: none;
+}
+.spot .lbl, .spot .val { position: relative; }
+.spot .lbl { font-weight: 600; max-width: 130px; overflow: hidden;
   text-overflow: ellipsis; }
 .spot .val { opacity: 0.85; font-size: 11px; }
 .spot .val:empty { display: none; }
-.spot.on .dot { background: #ffd54f; box-shadow: 0 0 8px 3px rgba(255, 213, 79, 0.8); }
-.spot.on { background: rgba(70, 58, 18, 0.88); }
-.spot.off .dot { background: #5f6368; }
-.spot.fault .dot { background: #ef5350; }
-.spot.fault { border-color: #ef5350; }
-.spot.tank-ok .dot { background: #43a047; }
-.spot.tank-low .dot { background: #ef6c00; }
-.spot.tank-high .dot { background: #1e88e5; }
+
+.spot.on { background: #ffd54f; box-shadow: 0 0 8px 3px rgba(255, 213, 79, 0.8); }
+.spot.on .box { background: rgba(70, 58, 18, 0.9); }
+.spot.off { background: #5f6368; }
+.spot.fault { background: #ef5350; }
+.spot.fault .box { border-color: #ef5350; }
+.spot.tank-ok { background: #43a047; }
 .spot.offline { opacity: 0.55; }
-.spot.sel { border-color: #64b5f6; box-shadow: 0 0 0 3px rgba(100, 181, 246, 0.6); }
+.spot.sel .box { border-color: #64b5f6; box-shadow: 0 0 0 3px rgba(100, 181, 246, 0.6); }
+.spot.held .box, .spot.dimming .box { border-color: #ffd54f; }
+.spot.dimming .bar { background: rgba(255, 213, 79, 0.5); }
 body.editing model-viewer { cursor: crosshair; }
