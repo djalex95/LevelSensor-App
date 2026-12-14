@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import 'ble_service.dart';
+import 'sensor_ble.dart';
 
 /// CRC32 (IEEE/zlib) – identisch zu dfu_common.c und make_meta.py.
 int dfuCrc32(List<int> data) {

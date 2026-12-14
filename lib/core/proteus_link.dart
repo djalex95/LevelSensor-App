@@ -1,29 +1,58 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import 'debug_log.dart';
 
-/// Kapselt die BLE-Kommunikation mit dem Würth-Proteus-e-Modul
-/// (SPP-like Profil). Empfangene Notifications werden an `\n` in einzelne
-/// Textzeilen zerlegt und über [lines] ausgegeben.
-class ProteusBle {
-  // UUIDs aus dem Proteus-e Referenzhandbuch (siehe BLE_Protokoll.md).
-  static final Guid serviceUuid =
-      Guid('6E400001-C352-11E5-953D-0002A5D5C51B');
-  static final Guid rxUuid = // App -> Sensor (Write)
-      Guid('6E400002-C352-11E5-953D-0002A5D5C51B');
-  static final Guid txUuid = // Sensor -> App (Notify)
-      Guid('6E400003-C352-11E5-953D-0002A5D5C51B');
+/// Was sich zwischen den Würth-Proteus-Modulen der einzelnen Geräte
+/// unterscheidet: GATT-UUIDs, das Header-Byte vor jedem Write und die MTU.
+/// Alles andere (Verbinden, Kopplung, Wiederverbinden) ist für alle Geräte
+/// gleich und steckt in [ProteusLink].
+class ProteusProfile {
+  const ProteusProfile({
+    required this.serviceUuid,
+    required this.rxUuid,
+    required this.txUuid,
+    this.writeHeader = const [],
+    this.mtu = 247,
+  });
+
+  /// SPP-like Service des Moduls.
+  final Guid serviceUuid;
+
+  /// App -> Gerät (Write).
+  final Guid rxUuid;
+
+  /// Gerät -> App (Notify).
+  final Guid txUuid;
+
+  /// Wird jedem Write vorangestellt. Proteus-e verlangt 0x01 (Nutzdaten),
+  /// sonst verwirft das Modul den Write stillschweigend. Proteus IV in der
+  /// Dimmer-Konfiguration erwartet keinen Header.
+  final List<int> writeHeader;
+
+  /// Angeforderte MTU (iOS: No-op).
+  final int mtu;
+}
+
+/// Kapselt die BLE-Verbindung zu einem Würth-Proteus-Modul (SPP-like
+/// Profil): Verbinden, Kopplung, Wiederverbinden, Charakteristiken suchen.
+/// Empfangene Notifications kommen roh über [data] bzw. [onData] heraus;
+/// wie sie zu lesen sind (Textzeilen, Binärrahmen), entscheidet der
+/// Gerätetyp in seiner Unterklasse.
+class ProteusLink {
+  ProteusLink(this.profile);
+
+  final ProteusProfile profile;
 
   BluetoothDevice? _device;
   BluetoothCharacteristic? _rx;
   BluetoothCharacteristic? _tx;
 
-  final StreamController<String> _lineController =
-      StreamController<String>.broadcast();
+  final StreamController<List<int>> _dataController =
+      StreamController<List<int>>.broadcast();
   final StreamController<bool> _connectedController =
       StreamController<bool>.broadcast();
 
@@ -33,11 +62,10 @@ class ProteusBle {
    * mitgeschrieben. Genau hier faellt auf, wenn ein Bond
    * verschwindet, ohne dass jemand danach gefragt hat. */
   StreamSubscription<BluetoothBondState>? _bondSub;
-  String _buffer = '';
   bool _autoMode = false; // OS-autoConnect aktiv (schnelleres Wiederverbinden)
 
-  /// Stream vollständiger empfangener Textzeilen (ohne Zeilenende).
-  Stream<String> get lines => _lineController.stream;
+  /// Rohe Notifications des Moduls, so wie sie ankommen.
+  Stream<List<int>> get data => _dataController.stream;
 
   /// true, sobald verbunden und die Charakteristiken gefunden sind.
   Stream<bool> get connected => _connectedController.stream;
@@ -109,7 +137,7 @@ class ProteusBle {
     await _notifySub?.cancel();
     await _bondSub?.cancel();
     _bondSub = null;
-    _buffer = '';
+    onReset();
 
     if (Platform.isAndroid) {
       _bondSub = device.bondState.listen(
@@ -336,17 +364,17 @@ class ProteusBle {
   /// Große MTU anfordern, Charakteristiken suchen, Notifications aktivieren.
   Future<void> _setup(BluetoothDevice device) async {
     try {
-      await device.requestMtu(247); // längere Kommandos (LIN …); iOS: No-op
+      await device.requestMtu(profile.mtu); // längere Kommandos; iOS: No-op
     } catch (_) {}
 
     _rx = null;
     _tx = null;
     final services = await device.discoverServices(timeout: 30);
     for (final s in services) {
-      if (s.uuid == serviceUuid) {
+      if (s.uuid == profile.serviceUuid) {
         for (final c in s.characteristics) {
-          if (c.uuid == rxUuid) _rx = c;
-          if (c.uuid == txUuid) _tx = c;
+          if (c.uuid == profile.rxUuid) _rx = c;
+          if (c.uuid == profile.txUuid) _tx = c;
         }
       }
     }
@@ -362,44 +390,28 @@ class ProteusBle {
   }
 
   void _onData(List<int> data) {
-    _buffer += utf8.decode(data, allowMalformed: true);
-    int idx;
-    while ((idx = _buffer.indexOf('\n')) >= 0) {
-      // Steuerzeichen entfernen – u. a. den 0x01-Datenheader, den das
-      // Proteus-Modul jeder Notification voranstellt.
-      final line = _buffer
-          .substring(0, idx)
-          .replaceAll(RegExp(r'[\x00-\x1F]'), '')
-          .trim();
-      _buffer = _buffer.substring(idx + 1);
-      if (line.isNotEmpty) _lineController.add(line);
-    }
+    _dataController.add(data);
+    onData(data);
   }
 
-  /// Sendet ein Kommando (Zeilenende wird ergänzt).
-  ///
-  /// Dem Proteus-Datenpaket muss das Header-Byte 0x01 vorangestellt werden
-  /// (0x01 = Nutzdaten laut Referenzhandbuch). Ohne diesen Header verwirft das
-  /// Modul den Write stillschweigend. Der Schreibmodus richtet sich nach den
-  /// Eigenschaften der Charakteristik (bevorzugt „Write with response").
-  Future<void> send(String cmd) async {
+  /// Für Unterklassen: jede empfangene Notification (z. B. Zeilen zerlegen).
+  @protected
+  void onData(List<int> data) {}
+
+  /// Für Unterklassen: Verbindung neu aufgesetzt oder abgerissen, halb
+  /// empfangene Daten verwerfen.
+  @protected
+  void onReset() {}
+
+  /// Sendet rohe Nutzdaten. Das Header-Byte des Profils wird vorangestellt.
+  /// Der Schreibmodus richtet sich nach den Eigenschaften der
+  /// Charakteristik (bevorzugt „Write with response").
+  Future<void> write(List<int> payload) async {
     final rx = _rx;
     if (rx == null) {
       throw Exception('RX-Charakteristik nicht verfügbar (nicht verbunden?)');
     }
-    final payload = <int>[0x01, ...utf8.encode('$cmd\n')];
-    final bool withResponse = rx.properties.write;
-    await rx.write(payload, withoutResponse: !withResponse);
-  }
-
-  /// Sendet rohe Nutzdaten (mit Proteus-Header 0x01, ohne Zeilenende).
-  /// Für das binäre DFU-Transferprotokoll.
-  Future<void> sendData(List<int> payload) async {
-    final rx = _rx;
-    if (rx == null) {
-      throw Exception('RX-Charakteristik nicht verfügbar (nicht verbunden?)');
-    }
-    final bytes = <int>[0x01, ...payload];
+    final bytes = <int>[...profile.writeHeader, ...payload];
     final bool withResponse = rx.properties.write;
     await rx.write(bytes, withoutResponse: !withResponse);
   }
@@ -415,14 +427,14 @@ class ProteusBle {
     _notifySub = null;
     _rx = null;
     _tx = null;
-    _buffer = '';
+    onReset();
   }
 
   void dispose() {
     _stateSub?.cancel();
     _notifySub?.cancel();
     _bondSub?.cancel();
-    _lineController.close();
+    _dataController.close();
     _connectedController.close();
   }
 }

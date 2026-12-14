@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fuellstand_app/protocol.dart';
+import 'package:fuellstand_app/devices/level_sensor/protocol.dart';
 
 void main() {
   group('SensorStatus.parse', () {

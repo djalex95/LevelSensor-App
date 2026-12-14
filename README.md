@@ -6,12 +6,34 @@ Konfiguration (Fluidtyp, Kapazität, Instanz), 100%-Kalibrierung und die
 Tankform-Kennlinie. Das verwendete Protokoll ist im Firmware-Repository
 (`CAN_FuellstandsensorBLE`) unter `PC_Tools/BLE_Protokoll.md` beschrieben.
 
-## Enthaltene Dateien
+## Aufbau
 
-- `lib/protocol.dart` – Parsen/Erzeugen der Textnachrichten (STAT, LIN, Kommandos)
-- `lib/ble_service.dart` – BLE-Anbindung an das Proteus-Modul (flutter_blue_plus)
-- `lib/main.dart` – Oberfläche (Scan/Verbinden, Live-Anzeige, Konfig, Kalibrierung, Tankform)
-- `pubspec.yaml` – Abhängigkeiten
+Die App ist für mehrere Gerätetypen gebaut. Alles, was für alle Geräte
+gleich ist, liegt in `lib/core/` und `lib/ui/`, jeder Gerätetyp hat einen
+eigenen Ordner unter `lib/devices/`.
+
+- `lib/main.dart` – Start der App
+- `lib/core/proteus_link.dart` – BLE-Verbindung zu einem Würth-Proteus-Modul
+  (Verbinden, Kopplung, Wiederverbinden); UUIDs, Header-Byte und MTU kommen
+  aus dem `ProteusProfile` des Gerätetyps
+- `lib/core/device_connection.dart` – Basis einer Geräteverbindung
+  (Backoff, OS-autoConnect, RSSI, Log, Update-Hinweis)
+- `lib/core/device_registry.dart` – bekannte Geräte aller Typen, Speichern,
+  gleichzeitiges Verbinden
+- `lib/core/device_type.dart` – Schnittstelle eines Gerätetyps (Erkennen beim
+  Suchen, Verbindung anlegen, Kachel, Detailseite)
+- `lib/ui/` – Startseite, Entwicklermodus, Verbindungsprotokoll, Signalbalken
+- `lib/devices/device_types.dart` – Liste aller Gerätetypen (der erste ist
+  der Standard für alte gespeicherte Einträge ohne Typ)
+- `lib/devices/level_sensor/` – Füllstandsensor: Textprotokoll
+  (`protocol.dart`), BLE-Kanal mit Zeilenzerlegung (`sensor_ble.dart`),
+  Verbindung (`sensor_connection.dart`), Update (`dfu.dart`), Detailseite
+  (`sensor_page.dart`), Kachel und Typ (`level_sensor_type.dart`)
+
+Ein neuer Gerätetyp bekommt einen eigenen Ordner unter `lib/devices/` mit
+einer Unterklasse von `ProteusLink` (Profil + Empfangsweg), einer von
+`DeviceConnection` und einem `DeviceType`, und wird in
+`lib/devices/device_types.dart` eingetragen.
 
 ## Einrichtung
 
@@ -64,7 +86,7 @@ APK im GitHub-Release sucht und sie auf Wunsch installiert.
 Das Firmware-Update des Sensors (`.bin` ueber BLE) ist davon nicht betroffen
 und laeuft in beiden Varianten unveraendert.
 
-Der Schalter im Dart-Code steht in `lib/build_config.dart`
+Der Schalter im Dart-Code steht in `lib/core/build_config.dart`
 (`BuildConfig.selfUpdate`). Weil er `const` ist, entfernt der Compiler den
 Updater im Play-Build vollstaendig. Flavor und `--dart-define` muessen
 zusammenpassen; `android/app/build.gradle.kts` bricht den Build sonst mit

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fuellstand_app/dfu.dart';
+import 'package:fuellstand_app/devices/level_sensor/dfu.dart';
 
 /// Baut ein minimales "App-Image": Vektortabelle (SP, Reset-Vektor) + Füllung.
 Uint8List fakeImage({

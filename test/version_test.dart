@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fuellstand_app/github_releases.dart';
+import 'package:fuellstand_app/core/github_releases.dart';
 
 void main() {
   group('isNewerVersion', () {

@@ -70,7 +70,7 @@ android {
     //   github - APK fuer die GitHub-Releases, mit In-App-Updater
     //            (src/github/AndroidManifest.xml bringt REQUEST_INSTALL_PACKAGES)
     //   play   - AAB fuer den Play Store, ohne In-App-Updater
-    // Der passende Dart-Schalter steckt in lib/build_config.dart und wird ueber
+    // Der passende Dart-Schalter steckt in lib/core/build_config.dart und wird ueber
     // --dart-define=APP_CHANNEL=... gesetzt.
     flavorDimensions += "channel"
     productFlavors {
