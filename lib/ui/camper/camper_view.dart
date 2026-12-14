@@ -304,10 +304,9 @@ class _CamperViewState extends State<CamperView> {
                   minCameraOrbit: 'auto 5deg auto',
                   maxCameraOrbit: 'auto 175deg auto',
                   interactionPrompt: InteractionPrompt.none,
-                  exposure: 1.1,
-                  // Schatten und Deckkraft der Markierungen setzen
+                  // Licht, Schatten und Deckkraft der Markierungen setzen
                   // camper_view.js/.css: model_viewer_plus 1.10.0 schreibt
-                  // diese Attribute fehlerhaft ins HTML.
+                  // einige dieser Attribute fehlerhaft ins HTML.
                   relatedJs: _js,
                   relatedCss: _css,
                   debugLogging: false,

@@ -19,7 +19,9 @@ Gerät kommt der LED-Dimmer dazu.
   Reihenfolge auf der Startseite per Ziehen ändern; sie bleibt gespeichert.
 - **Camper-Ansicht.** Oben auf der Startseite lässt sich zwischen „Liste“
   und „Camper“ umschalten. Die Camper-Ansicht zeigt einen
-  halbdurchsichtigen Kastenwagen als 3D-Modell (drehen und zoomen), in dem
+  halbdurchsichtigen Kastenwagen als 3D-Modell (drehen und zoomen; runde
+  Karosserie, getönte Scheiben, Felgen, Studiolicht mit Spiegelungen und
+  weichen Schatten), in dem
   Lichtkanäle und Füllstandsensoren als Markierungen mit ihrem Zustand
   sitzen. Antippen schaltet ein Licht, Halten und seitlich Wischen dimmt
   es, Halten ohne Wischen öffnet die Detailseite. Liegen Markierungen eng
