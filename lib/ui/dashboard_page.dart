@@ -525,14 +525,24 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
+  /// Kacheln lassen sich am Griff rechts oben verschieben; die Reihenfolge
+  /// wird gespeichert. Langer Druck auf die Kachel bleibt das Menü.
   Widget _sensorList(List<DeviceConnection> sensors) {
-    return ListView(
+    return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-      children: sensors.map(_sensorTile).toList(),
+      buildDefaultDragHandles: false,
+      itemCount: sensors.length,
+      itemBuilder: (_, i) => KeyedSubtree(
+        key: ValueKey(sensors[i].id),
+        child: _sensorTile(sensors[i], i),
+      ),
+      onReorder: _registry.reorder,
+      proxyDecorator: (child, _, __) =>
+          Material(color: Colors.transparent, elevation: 6, child: child),
     );
   }
 
-  Widget _sensorTile(DeviceConnection c) {
+  Widget _sensorTile(DeviceConnection c, int index) {
     final cs = Theme.of(context).colorScheme;
     final hint = Theme.of(context).hintColor;
     final type = _registry.typeOf(c.kind);
@@ -615,6 +625,14 @@ class _DashboardPageState extends State<DashboardPage>
                         ),
                       ),
                     if (c.connected) SignalBars(lit: lit, color: sigColor),
+                    if (_registry.devices.length > 1)
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 10),
+                          child: Icon(Icons.drag_handle, color: hint),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 10),

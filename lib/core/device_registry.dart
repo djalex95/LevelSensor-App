@@ -151,6 +151,19 @@ class DeviceRegistry extends ChangeNotifier {
     return conn;
   }
 
+  /// Reihenfolge auf der Startseite ändern (Indizes wie bei
+  /// ReorderableListView: [newIndex] zählt vor dem Entfernen).
+  void reorder(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= devices.length) return;
+    if (newIndex > oldIndex) newIndex--;
+    newIndex = newIndex.clamp(0, devices.length - 1);
+    if (newIndex == oldIndex) return;
+    final d = devices.removeAt(oldIndex);
+    devices.insert(newIndex, d);
+    save();
+    notifyListeners();
+  }
+
   Future<void> removeDevice(DeviceConnection conn) async {
     devices.remove(conn);
     await save();

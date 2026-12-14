@@ -15,6 +15,8 @@ Gerät kommt der LED-Dimmer dazu.
   Startverhalten, NMEA-2000-Adresse und Instanzen, PIN, Werksreset.
 - **Dimmer-Firmware-Update über Bluetooth** mit der `.ldimg`-Datei aus dem
   Firmware-Release oder vom Handy, mit Fortschritt und Abbrechen.
+- **Kacheln sortieren.** Am Griff rechts in der Kachel lässt sich die
+  Reihenfolge auf der Startseite per Ziehen ändern; sie bleibt gespeichert.
 - Intern: Aufbau für mehrere Gerätetypen (`lib/core`, `lib/devices`).
 
 ## App 2.2.2
