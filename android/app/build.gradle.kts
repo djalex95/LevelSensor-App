@@ -98,12 +98,12 @@ android {
         }
     }
 
-    // APK-Dateiname mit Versionsnummer, z. B. Fuellstandsensor-v1.3.3-release.apk
+    // APK-Dateiname mit Versionsnummer, z. B. Campertronic-v2.3.0-release.apk
     applicationVariants.all {
         val variant = this
         outputs.all {
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
-                "Fuellstandsensor-v${variant.versionName}-${variant.name}.apk"
+                "Campertronic-v${variant.versionName}-${variant.name}.apk"
         }
     }
 }

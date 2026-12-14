@@ -1,7 +1,7 @@
 name: fuellstand_app
-description: BLE-App für den NMEA2000-Füllstandsensor (Würth Proteus-e)
+description: Campertronic – BLE-App für Campertronic-Geräte (Füllstandsensor, LED-Dimmer)
 publish_to: 'none'
-version: 2.2.3-dev+34
+version: 2.3.0-dev+35
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -29,7 +29,7 @@ flutter:
   assets:
     - assets/
 
-# App-Icon (Wassertank). Generieren mit:  dart run flutter_launcher_icons
+# App-Icon (Camper-Symbol vom Bestueckungsdruck der Dimmer-Platine, assets/). Generieren mit:  dart run flutter_launcher_icons
 flutter_launcher_icons:
   android: true
   ios: true

@@ -1,10 +1,22 @@
-# Füllstandsensor-App (Flutter)
+# Campertronic-App (Flutter)
 
-Handy-App für den NMEA2000-Füllstandsensor über das Würth-Proteus-e-BLE-Modul.
-Bietet dieselben Funktionen wie das PC-Programm: Live-Füllstand und Temperatur,
-Konfiguration (Fluidtyp, Kapazität, Instanz), 100%-Kalibrierung und die
-Tankform-Kennlinie. Das verwendete Protokoll ist im Firmware-Repository
-(`CAN_FuellstandsensorBLE`) unter `PC_Tools/BLE_Protokoll.md` beschrieben.
+Handy-App für die Campertronic-Geräte über Bluetooth LE (Würth-Proteus-Module).
+Mehrere Geräte werden gleichzeitig verbunden und auf der Startseite angezeigt.
+Bis Version 2.2 hieß die App LevelSense; die applicationId
+`com.levelsense.fluid` bleibt wegen des Play Store unverändert.
+
+Unterstützte Geräte:
+
+- **Füllstandsensor** (NMEA 2000, Proteus-e): Live-Füllstand und Temperatur,
+  Konfiguration (Fluidtyp, Kapazität, Instanz), 100%-Kalibrierung,
+  Tankform-Kennlinie, Firmware-Update. Protokoll im Firmware-Repository
+  (`CAN_FuellstandsensorBLE`) unter `PC_Tools/BLE_Protokoll.md`.
+- **LED-Dimmer** (4 Kanäle, CAN/NMEA 2000, Proteus IV): Schalten, Dimmen,
+  Strom, Kanal- und Geräteeinstellungen, NMEA 2000, PIN, Werksreset,
+  Firmware-Update (.ldimg). Protokoll in `LED_DIMMER_FW/docs/BLE_APP_PROTOCOL.md`.
+
+Das App-Icon ist das Camper-Symbol vom Bestückungsdruck der Dimmer-Platine
+(`Camper_PCB_Logo_9mm` in der KiCad-Bibliothek des Dimmers).
 
 ## Aufbau
 

@@ -8,17 +8,17 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DevMode.load();
   await DebugLog.load();
-  runApp(const FuellstandApp());
+  runApp(const CampertronicApp());
 }
 
-class FuellstandApp extends StatelessWidget {
-  const FuellstandApp({super.key});
+class CampertronicApp extends StatelessWidget {
+  const CampertronicApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     const seed = Color(0xFF0A84FF);
     return MaterialApp(
-      title: 'Füllstandsensor',
+      title: 'Campertronic',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
       theme: ThemeData(

@@ -123,11 +123,11 @@ class _DashboardPageState extends State<DashboardPage>
         title: const Text('Kopplung erneuern?'),
         content: Text(
             'Die Verbindung zu „${c.tileName}“ scheitert wiederholt, '
-            'obwohl der Sensor in Reichweite ist. Meist passt dann die auf '
-            'diesem Handy gespeicherte Kopplung nicht mehr zum Sensor – '
+            'obwohl das Gerät in Reichweite ist. Meist passt dann die auf '
+            'diesem Handy gespeicherte Kopplung nicht mehr zum Gerät – '
             'etwa nach einem Werksreset oder einem PIN-Wechsel.\n\n'
             'Beim Erneuern wird die gespeicherte Kopplung entfernt. Der '
-            'Sensor fragt danach wieder nach der PIN.'),
+            'Gerät fragt danach wieder nach der PIN.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -154,7 +154,7 @@ class _DashboardPageState extends State<DashboardPage>
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Kopplung entfernt – der Sensor fragt jetzt die PIN ab.')));
+        content: Text('Kopplung entfernt – das Gerät fragt jetzt die PIN ab.')));
     c.connect(manual: true).catchError((_) {});
   }
 
@@ -326,7 +326,7 @@ class _DashboardPageState extends State<DashboardPage>
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Row(
                     children: [
-                      Text('Sensor hinzufügen',
+                      Text('Gerät hinzufügen',
                           style: Theme.of(ctx).textTheme.titleMedium),
                       const Spacer(),
                       StreamBuilder<bool>(
@@ -428,10 +428,10 @@ class _DashboardPageState extends State<DashboardPage>
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (dctx) => AlertDialog(
-                    title: const Text('Sensor entfernen?'),
+                    title: const Text('Gerät entfernen?'),
                     content: Text(
                         '„${c.tileName}" wird aus der Liste entfernt und '
-                        'nicht mehr automatisch verbunden. Am Sensor selbst '
+                        'nicht mehr automatisch verbunden. Am Gerät selbst '
                         'ändert sich nichts.'),
                     actions: [
                       TextButton(
@@ -459,7 +459,7 @@ class _DashboardPageState extends State<DashboardPage>
     final sensors = _registry.devices;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Füllstandsensor'),
+        title: const Text('Campertronic'),
         actions: [
           // Im Entwicklermodus von hier aus erreichbar, weil die
           // Sensorseite bei gestoerter Verbindung zu ist.
@@ -471,7 +471,7 @@ class _DashboardPageState extends State<DashboardPage>
             ),
           IconButton(
             icon: const Icon(Icons.add),
-            tooltip: 'Sensor hinzufügen',
+            tooltip: 'Gerät hinzufügen',
             onPressed: _openScanSheet,
           ),
         ],
@@ -504,19 +504,19 @@ class _DashboardPageState extends State<DashboardPage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.sensors_off, size: 48, color: hint),
+            Icon(Icons.devices_other, size: 48, color: hint),
             const SizedBox(height: 12),
-            Text('Noch kein Sensor eingerichtet',
+            Text('Noch kein Gerät eingerichtet',
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(
-                'Füge deine Sensoren hinzu – sie werden dann alle '
+                'Füge deine Geräte hinzu – sie werden dann alle '
                 'gleichzeitig verbunden und hier angezeigt.',
                 textAlign: TextAlign.center, style: TextStyle(color: hint)),
             const SizedBox(height: 16),
             FilledButton.icon(
               icon: const Icon(Icons.bluetooth_searching),
-              label: const Text('Nach Sensor suchen'),
+              label: const Text('Nach Geräten suchen'),
               onPressed: _openScanSheet,
             ),
           ],

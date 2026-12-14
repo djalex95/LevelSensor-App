@@ -83,8 +83,8 @@ jobs:
           aab=$(find build/app/outputs -name '*.aab' | sort | head -n1 || true)
           test -n "$apk" || { echo "::error::Keine APK gefunden"; exit 1; }
           test -n "$aab" || { echo "::error::Kein AAB gefunden"; exit 1; }
-          cp "$apk" "dist/Fuellstandsensor-v${{ steps.ver.outputs.app }}-release.apk"
-          cp "$aab" "dist/Fuellstandsensor-v${{ steps.ver.outputs.app }}.aab"
+          cp "$apk" "dist/Campertronic-v${{ steps.ver.outputs.app }}-release.apk"
+          cp "$aab" "dist/Campertronic-v${{ steps.ver.outputs.app }}.aab"
 
       - name: Release veröffentlichen
         uses: softprops/action-gh-release@v2

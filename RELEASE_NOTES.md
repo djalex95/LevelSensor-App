@@ -1,3 +1,22 @@
+## App 2.3.0 (in Arbeit)
+
+Aus LevelSense wird Campertronic: eine App für alle Geräte, als zweites
+Gerät kommt der LED-Dimmer dazu.
+
+- **Neuer Name und neues Symbol.** Die App heißt Campertronic und zeigt das
+  Camper-Symbol von der Dimmer-Platine. Die gespeicherte Geräteliste und die
+  Play-Store-Kennung bleiben erhalten.
+- **LED-Dimmer.** Wird beim Suchen am Werksnamen „LED-Dimmer-…“ erkannt.
+  Die Kachel zeigt alle vier Kanäle. Auf der Kanalseite lassen sich die
+  Kanäle schalten und dimmen, Strom (Mittel- und Spitzenwert) wird im
+  Sekundentakt angezeigt, Fehler lassen sich quittieren.
+- **Dimmer-Einstellungen.** Gerätename, Kanalnamen, Kanal aktiviert,
+  Dimmen oder nur Ein/Aus, Dimmkurve, Low-Light, Auslösestrom,
+  Startverhalten, NMEA-2000-Adresse und Instanzen, PIN, Werksreset.
+- **Dimmer-Firmware-Update über Bluetooth** mit der `.ldimg`-Datei aus dem
+  Firmware-Release oder vom Handy, mit Fortschritt und Abbrechen.
+- Intern: Aufbau für mehrere Gerätetypen (`lib/core`, `lib/devices`).
+
 ## App 2.2.2
 
 Schneller verbunden, wenn ein Sensor aus der Liste gerade nicht da ist.
