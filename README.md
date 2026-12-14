@@ -29,6 +29,13 @@ eigenen Ordner unter `lib/devices/`.
   (`protocol.dart`), BLE-Kanal mit Zeilenzerlegung (`sensor_ble.dart`),
   Verbindung (`sensor_connection.dart`), Update (`dfu.dart`), Detailseite
   (`sensor_page.dart`), Kachel und Typ (`level_sensor_type.dart`)
+- `lib/devices/led_dimmer/` – LED-Dimmer (Proteus IV, Binärprotokoll aus
+  `LED_DIMMER_FW/docs/BLE_APP_PROTOCOL.md`): Codec (`dimmer_protocol.dart`),
+  BLE-Kanal mit Seq-Zuordnung (`dimmer_ble.dart`), Verbindung
+  (`dimmer_connection.dart`), Kanalseite (`dimmer_page.dart`),
+  Einstellungen (`dimmer_settings_page.dart`), Kachel und Typ
+  (`dimmer_type.dart`). Erkannt wird ein Dimmer beim Suchen am Werksnamen
+  `LED-Dimmer-…` oder an der Service-UUID im Advertisement.
 
 Ein neuer Gerätetyp bekommt einen eigenen Ordner unter `lib/devices/` mit
 einer Unterklasse von `ProteusLink` (Profil + Empfangsweg), einer von

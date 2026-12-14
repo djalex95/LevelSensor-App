@@ -1,4 +1,5 @@
 import '../core/device_type.dart';
+import 'led_dimmer/dimmer_type.dart';
 import 'level_sensor/level_sensor_type.dart';
 
 /// Alle Gerätetypen der App. Der erste Eintrag ist der Standardtyp für
@@ -6,4 +7,5 @@ import 'level_sensor/level_sensor_type.dart';
 /// Typ sicher erkennt (siehe DeviceRegistry).
 const List<DeviceType> deviceTypes = [
   LevelSensorType(),
+  LedDimmerType(),
 ];
