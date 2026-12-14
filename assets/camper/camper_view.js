@@ -32,7 +32,14 @@
   var DIM_PX = 160; // Wischweg fuer 0 -> 100 %
   var GAP = 3; // Mindestabstand der Felder in px
 
-  mv.shadowIntensity = 0.6;
+  // Licht: Studio-Umgebung (in model-viewer eingebaut, keine Datei),
+  // neutrale Tonwertkurve (AgX wirkte zu blass), weiche Schatten. Hier statt als Attribut, weil
+  // model_viewer_plus 1.10.0 einige Attribute fehlerhaft ins HTML schreibt.
+  mv.environmentImage = 'neutral';
+  mv.toneMapping = 'neutral';
+  mv.exposure = 1.0;
+  mv.shadowIntensity = 0.8;
+  mv.shadowSoftness = 0.9;
 
   function post(msg) {
     if (window.Camper && window.Camper.postMessage) {
