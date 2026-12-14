@@ -17,6 +17,8 @@ dependencies:
   http: ^1.2.0
   package_info_plus: ^8.0.0
   path_provider: ^2.1.0
+  model_viewer_plus: ^1.10.0
+  webview_flutter: ^4.11.0
 
 dev_dependencies:
   flutter_test:
@@ -28,6 +30,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/camper/
 
 # App-Icon (Camper-Symbol vom Bestueckungsdruck der Dimmer-Platine, assets/). Generieren mit:  dart run flutter_launcher_icons
 flutter_launcher_icons:

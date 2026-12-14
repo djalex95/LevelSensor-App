@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../../core/camper_module.dart';
 import '../../core/device_connection.dart';
 import '../../core/device_registry.dart';
 import '../../core/device_type.dart';
@@ -43,6 +44,56 @@ class LedDimmerType extends DeviceType {
   @override
   Widget buildPage(DeviceConnection conn, DeviceRegistry registry) =>
       DimmerPage(conn: conn as DimmerConnection, registry: registry);
+
+  /// Jeder Kanal ist ein eigenes Modul. Antippen schaltet ihn um, solange
+  /// er verbunden, freigegeben und ohne Fehler ist.
+  @override
+  List<CamperModule> camperModules(DeviceConnection conn) {
+    final c = conn as DimmerConnection;
+    return [
+      for (var ch = 0; ch < dimmerChannels; ch++) _channelModule(c, ch),
+    ];
+  }
+
+  CamperModule _channelModule(DimmerConnection c, int ch) {
+    final r = c.channels[ch];
+    final named = c.channelNames[ch].isNotEmpty;
+    final label = named ? c.channelLabel(ch) : '${c.tileName} CH${ch + 1}';
+    CamperSpotState state;
+    String value;
+    Future<String?> Function()? toggle;
+    if (!c.connected || c.bootloaderMode) {
+      state = CamperSpotState.offline;
+      value = c.connected ? 'Update-Modus' : 'getrennt';
+    } else if (r == null) {
+      state = CamperSpotState.none;
+      value = '–';
+    } else if (r.hasFault) {
+      state = CamperSpotState.fault;
+      value = 'Fehler';
+    } else if (!r.enabled) {
+      state = CamperSpotState.off;
+      value = 'deaktiviert';
+    } else {
+      final onOff = c.configs[ch]?.onOff ?? false;
+      state = r.on ? CamperSpotState.on : CamperSpotState.off;
+      value = r.on ? (onOff ? 'an' : '${levelPercent(r.level)} %') : 'aus';
+      final turnOn = !r.on;
+      toggle = () async {
+        final res = await c.setChannel(ch, turnOn);
+        return res.ok ? null : '${c.channelLabel(ch)}: ${res.text}';
+      };
+    }
+    return CamperModule(
+      key: '${c.id}/ch${ch + 1}',
+      conn: c,
+      label: label,
+      icon: r?.on == true ? Icons.lightbulb : Icons.lightbulb_outline,
+      state: state,
+      value: value,
+      toggle: toggle,
+    );
+  }
 
   @override
   Widget buildTileBody(BuildContext context, DeviceConnection conn) {

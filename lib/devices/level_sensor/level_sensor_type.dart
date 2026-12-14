@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../../core/camper_module.dart';
 import '../../core/device_connection.dart';
 import '../../core/device_registry.dart';
 import '../../core/device_type.dart';
@@ -35,6 +36,28 @@ class LevelSensorType extends DeviceType {
   @override
   Widget buildPage(DeviceConnection conn, DeviceRegistry registry) =>
       SensorPage(conn: conn as SensorConnection, registry: registry);
+
+  /// Ein Sensor ist ein Modul (der Tank). Antippen öffnet die Detailseite.
+  @override
+  List<CamperModule> camperModules(DeviceConnection conn) {
+    final c = conn as SensorConnection;
+    final lvl = c.status?.level?.clamp(0.0, 100.0);
+    final cap = c.status?.capacity;
+    var value = lvl == null ? '–' : '${lvl.toStringAsFixed(0)} %';
+    if (lvl != null && cap != null) {
+      value += ' · ${(lvl * cap / 100).toStringAsFixed(0)} L';
+    }
+    return [
+      CamperModule(
+        key: c.id,
+        conn: c,
+        label: c.tileName,
+        icon: icon,
+        state: c.connected ? CamperSpotState.tank : CamperSpotState.offline,
+        value: c.connected ? value : 'getrennt',
+      ),
+    ];
+  }
 
   @override
   Widget buildTileBody(BuildContext context, DeviceConnection conn) {

@@ -17,6 +17,14 @@ Gerät kommt der LED-Dimmer dazu.
   Firmware-Release oder vom Handy, mit Fortschritt und Abbrechen.
 - **Kacheln sortieren.** Am Griff rechts in der Kachel lässt sich die
   Reihenfolge auf der Startseite per Ziehen ändern; sie bleibt gespeichert.
+- **Camper-Ansicht.** Oben auf der Startseite lässt sich zwischen „Liste“
+  und „Camper“ umschalten. Die Camper-Ansicht zeigt einen
+  halbdurchsichtigen Kastenwagen als 3D-Modell (drehen und zoomen), in dem
+  Lichtkanäle und Füllstandsensoren als Markierungen mit ihrem Zustand
+  sitzen. Antippen schaltet ein Licht, langer Druck öffnet die
+  Detailseite. Über den Stift werden die Module platziert: Modul wählen,
+  Stelle im Camper antippen. Die Positionen bleiben auf dem Handy
+  gespeichert. Braucht Android 7.0 oder neuer.
 - Intern: Aufbau für mehrere Gerätetypen (`lib/core`, `lib/devices`).
 
 ## App 2.2.2

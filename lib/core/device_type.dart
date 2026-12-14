@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import 'camper_module.dart';
 import 'device_connection.dart';
 import 'device_registry.dart';
 
@@ -37,4 +38,8 @@ abstract class DeviceType {
 
   /// Detailseite beim Antippen der Kachel.
   Widget buildPage(DeviceConnection conn, DeviceRegistry registry);
+
+  /// Teile des Geräts, die in der 3D-Camper-Ansicht platziert werden
+  /// können (Lichtkanäle, Tanks). Standard: keine.
+  List<CamperModule> camperModules(DeviceConnection conn) => const [];
 }

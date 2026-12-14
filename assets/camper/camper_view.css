@@ -1,0 +1,36 @@
+html, body { background: transparent; overflow: hidden; }
+body { -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family: Roboto, 'Segoe UI', sans-serif; }
+model-viewer { --poster-color: transparent;
+  /* Markierungen immer voll sichtbar, auch hinter Waenden (Modell ist
+     durchsichtig) */
+  --min-hotspot-opacity: 1; --max-hotspot-opacity: 1; }
+.spot {
+  display: flex; align-items: center; gap: 5px;
+  padding: 3px 8px 3px 4px; border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  background: rgba(32, 38, 46, 0.82); color: #fff;
+  font-size: 12px; line-height: 1.15; white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transform: translate(-6px, -50%);
+  touch-action: none;
+}
+.spot .dot { width: 14px; height: 14px; border-radius: 50%;
+  background: #8a8f96; flex: none; }
+.spot .txt { display: flex; flex-direction: column; text-align: left; }
+.spot .lbl { font-weight: 600; max-width: 120px; overflow: hidden;
+  text-overflow: ellipsis; }
+.spot .val { opacity: 0.85; font-size: 11px; }
+.spot .val:empty { display: none; }
+.spot.on .dot { background: #ffd54f; box-shadow: 0 0 8px 3px rgba(255, 213, 79, 0.8); }
+.spot.on { background: rgba(70, 58, 18, 0.88); }
+.spot.off .dot { background: #5f6368; }
+.spot.fault .dot { background: #ef5350; }
+.spot.fault { border-color: #ef5350; }
+.spot.tank-ok .dot { background: #43a047; }
+.spot.tank-low .dot { background: #ef6c00; }
+.spot.tank-high .dot { background: #1e88e5; }
+.spot.offline { opacity: 0.55; }
+.spot.sel { border-color: #64b5f6; box-shadow: 0 0 0 3px rgba(100, 181, 246, 0.6); }
+body.editing model-viewer { cursor: crosshair; }

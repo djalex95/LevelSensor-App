@@ -7,12 +7,14 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/build_config.dart';
 import '../core/device_connection.dart';
 import '../core/device_registry.dart';
 import '../core/github_releases.dart';
 import '../devices/device_types.dart';
+import 'camper/camper_view.dart';
 import 'conn_log_dialog.dart';
 import 'dev_mode.dart';
 import 'widgets/signal_bars.dart';
@@ -32,6 +34,11 @@ class _DashboardPageState extends State<DashboardPage>
     with WidgetsBindingObserver {
   final DeviceRegistry _registry = DeviceRegistry(deviceTypes);
   String? _appVersion;
+
+  /// Zweite Ansicht: Camper als 3D-Modell statt Kachelliste. Die Wahl
+  /// bleibt gespeichert.
+  bool _camperView = false;
+  static const _viewPrefsKey = 'dashboard_view';
 
   // Nach diesem Hintergrund-Verzug werden die Sensoren freigegeben, damit ein
   // im Hintergrund liegendes Handy den Sensor nicht dauerhaft belegt.
@@ -158,7 +165,28 @@ class _DashboardPageState extends State<DashboardPage>
     c.connect(manual: true).catchError((_) {});
   }
 
+  Future<void> _loadViewMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final camper = prefs.getString(_viewPrefsKey) == 'camper';
+    if (mounted && camper != _camperView) {
+      setState(() => _camperView = camper);
+    }
+  }
+
+  Future<void> _setViewMode(bool camper) async {
+    setState(() => _camperView = camper);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_viewPrefsKey, camper ? 'camper' : 'list');
+  }
+
+  void _openDevice(DeviceConnection c) {
+    final type = _registry.typeOf(c.kind);
+    Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => type.buildPage(c, _registry)));
+  }
+
   Future<void> _init() async {
+    _loadViewMode();
     await _requestPermissions();
     _loadAppVersion();
     if (BuildConfig.selfUpdate) {
@@ -475,8 +503,35 @@ class _DashboardPageState extends State<DashboardPage>
             onPressed: _openScanSheet,
           ),
         ],
+        bottom: sensors.isEmpty
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(52),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(
+                          value: false,
+                          icon: Icon(Icons.view_agenda_outlined),
+                          label: Text('Liste')),
+                      ButtonSegment(
+                          value: true,
+                          icon: Icon(Icons.airport_shuttle_outlined),
+                          label: Text('Camper')),
+                    ],
+                    selected: {_camperView},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (v) => _setViewMode(v.first),
+                  ),
+                ),
+              ),
       ),
-      body: sensors.isEmpty ? _emptyHint() : _sensorList(sensors),
+      body: sensors.isEmpty
+          ? _emptyHint()
+          : _camperView
+              ? CamperView(registry: _registry, onOpen: _openDevice)
+              : _sensorList(sensors),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.only(top: 2, bottom: 6),
@@ -584,10 +639,7 @@ class _DashboardPageState extends State<DashboardPage>
       margin: const EdgeInsets.only(bottom: 12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () {
-          Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => type.buildPage(c, _registry)));
-        },
+        onTap: () => _openDevice(c),
         onLongPress: () => _tileMenu(c),
         child: Padding(
           padding: const EdgeInsets.all(14),

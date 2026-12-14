@@ -35,6 +35,15 @@ eigenen Ordner unter `lib/devices/`.
 - `lib/core/device_type.dart` – Schnittstelle eines Gerätetyps (Erkennen beim
   Suchen, Verbindung anlegen, Kachel, Detailseite)
 - `lib/ui/` – Startseite, Entwicklermodus, Verbindungsprotokoll, Signalbalken
+- `lib/ui/camper/` – Camper-Ansicht: 3D-Modell im WebView
+  (`model_viewer_plus`), Markierungen und Bearbeitungsmodus
+  (`camper_view.dart`), gespeicherte Positionen (`camper_spots.dart`).
+  Seitenlogik und Aussehen der Markierungen in `assets/camper/camper_view.js`
+  und `.css`. Welche Teile eines Geräts platziert werden können, liefert
+  `DeviceType.camperModules` (`lib/core/camper_module.dart`). Das Modell
+  `assets/camper/camper.glb` erzeugt `python3 tools/make_camper_model.py`;
+  Außenmaße und Lage beibehalten, sonst sitzen gespeicherte Markierungen
+  daneben.
 - `lib/devices/device_types.dart` – Liste aller Gerätetypen (der erste ist
   der Standard für alte gespeicherte Einträge ohne Typ)
 - `lib/devices/level_sensor/` – Füllstandsensor: Textprotokoll

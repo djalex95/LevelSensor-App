@@ -60,7 +60,8 @@ android {
 
     defaultConfig {
         applicationId = "com.levelsense.fluid"
-        minSdk = flutter.minSdkVersion
+        // model_viewer_plus (3D-Camper-Ansicht) braucht Android 7.0 (API 24)
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
