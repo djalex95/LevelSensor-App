@@ -120,7 +120,7 @@ class SensorConnection extends DeviceConnection {
 
   /// Kommando senden und im Log vermerken. Wirft bei Sendefehler.
   Future<void> send(String cmd) async {
-    addLog('> $cmd');
+    addLog(cmd.toUpperCase().startsWith('PIN ') ? '> PIN ******' : '> $cmd');
     await ble.send(cmd);
   }
 

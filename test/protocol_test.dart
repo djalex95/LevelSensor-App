@@ -2,6 +2,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fuellstand_app/devices/level_sensor/protocol.dart';
 
 void main() {
+  test('LevelSense field firmware cannot run destructive reset', () {
+    for (final v in [null, '2.2.1', '2.2.2-dev', '2.3.0-dev', 'unknown']) {
+      expect(supportsSensorCommunicationReset(v), isFalse);
+    }
+    expect(supportsSensorCommunicationReset('2.3.0'), isTrue);
+    expect(sensorUpdateKeepsPinFormat('2.3.0', 'old'.codeUnits), isFalse);
+    expect(sensorUpdateKeepsPinFormat('2.3.0', 'RESETCOMM\x00'.codeUnits), isTrue);
+    expect(parseSensorPinAck('OK PIN'), isTrue);
+    expect(parseSensorPinAck('ERR PIN'), isFalse);
+    expect(parseSensorPinAck('OK CAL'), isNull);
+  });
+
   group('SensorStatus.parse', () {
     test('vollständige STAT-Zeile', () {
       final s = SensorStatus.parse(

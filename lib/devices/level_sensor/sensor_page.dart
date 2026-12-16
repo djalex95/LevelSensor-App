@@ -163,16 +163,12 @@ class _SensorPageState extends State<SensorPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Werksreset?'),
+        title: const Text('Kommunikation zurücksetzen?'),
         content: const Text(
-            'Setzt den Sensor auf Werkszustand zurück und löscht:\n\n'
-            '• Kalibrierung (100 % und Nullpunkt), Glättung\n'
-            '• Tankform-Kennlinie\n'
-            '• Fluidtyp, Kapazität, Instanz\n'
-            '• Sensorname (der Bluetooth-Name wird beim nächsten Start '
-            'wieder „LevelSense-…")\n'
-            '• gespeicherte NMEA2000-Adresse\n'
-            '• Kopplungs-PIN (wieder 123123) und alle Kopplungen\n\n'
+            'Kalibrierung, Nullpunkt, DAC, Tankdaten und Glättung bleiben erhalten. '
+            'Name, Instanz und NMEA2000-Adresse werden zurückgesetzt. '
+            'Die persönliche PIN und Kopplungen werden entfernt. '
+            'Danach gilt die Werks-PIN vom Etikett oder bei Altgeräten 123123. '
             'Der Sensor startet danach neu und die Verbindung trennt sich – '
             'alle Geräte müssen sich neu koppeln.'),
         actions: [
@@ -191,16 +187,16 @@ class _SensorPageState extends State<SensorPage> {
     if (ok == true) await _factoryReset();
   }
 
-  /// Sendet FACTORYRESET und wartet auf die Bestätigung (`OK FACTORYRESET`).
+  /// Sendet RESETCOMM und wartet auf die Bestätigung (`OK FACTORYRESET`).
   Future<void> _factoryReset() async {
     final completer = Completer<bool>();
     final sub = c.ble.lines.listen((line) {
       final ack = parseFactoryResetAck(line);
       if (ack != null && !completer.isCompleted) completer.complete(ack);
     });
-    c.addLog('> FACTORYRESET');
+    c.addLog('> RESETCOMM');
     try {
-      await c.ble.send('FACTORYRESET');
+      await c.ble.send('RESETCOMM');
     } catch (e) {
       await sub.cancel();
       _snack('Sendefehler: $e');
@@ -221,7 +217,7 @@ class _SensorPageState extends State<SensorPage> {
       // Namens-Cache liefert sonst noch den alten).
       c.sensorName = null;
       widget.registry.refreshNamesFromScan();
-      /* Der Werksreset setzt die PIN auf 123123 zurück und löscht die
+      /* Der Werksreset aktiviert die Werks-PIN und löscht die
        * Bonds im Modul – die Kopplung auf diesem Handy ist damit wertlos. */
       await c.ble.forgetBond();
       if (!mounted) return;
@@ -593,7 +589,7 @@ class _SensorPageState extends State<SensorPage> {
       out.add('Kalibrierwert: ${b.calValue}'
           '${b.calOffset != null ? ' (Nullpunkt ${b.calOffset})' : ''}');
     } else {
-      out.add('Kalibrierung: keine (Sensor bleibt unkalibriert)');
+      out.add('Keine Kalibrierung im Backup. Sensorwerte bleiben erhalten.');
     }
     if (b.filter != null) out.add('Glättung: ${b.filter}');
     if (b.curve != null) out.add('Tankform: ${b.curve!.join(", ")}');
@@ -628,14 +624,6 @@ class _SensorPageState extends State<SensorPage> {
       // und ignoriert den Rest - das Kommando ist also abwärtskompatibel.
       final ofs = b.calOffset != null ? ',${b.calOffset}' : '';
       steps.add(MapEntry('Kalibrierung', 'CAL ${b.calValue}$ofs'));
-    } else {
-      // CALRESET löscht nur die 100%-Marke; ohne Offset in der Sicherung
-      // auch den Nullpunkt zurücksetzen, damit der Sensor sauber im
-      // gesicherten Zustand landet (nur bei Firmware 1.3.0+).
-      steps.add(const MapEntry('Kalibrierung', 'CALRESET'));
-      if (b.calOffset == null && c.supportsV13) {
-        steps.add(const MapEntry('Nullpunkt', 'CAL0RESET'));
-      }
     }
     if (b.name?.isNotEmpty == true) {
       steps.add(MapEntry('Name', 'NAME ${b.name}'));
@@ -1395,7 +1383,7 @@ class _SensorPageState extends State<SensorPage> {
       children: [
         Text(
           'Die Verbindung ist mit einer 6-stelligen Kopplungs-PIN gesichert '
-          '(ab Firmware 2.0.0; Werks-PIN 123123). Beim ersten Verbinden fragt '
+          '(Werks-PIN laut Etikett, bei Altgeräten 123123). Beim ersten Verbinden fragt '
           'das Handy die PIN ab. Nach einer Änderung werden alle bestehenden '
           'Kopplungen gelöscht – jedes Gerät muss sich neu koppeln, auch '
           'dieses.',
@@ -1475,7 +1463,25 @@ class _SensorPageState extends State<SensorPage> {
       ),
     );
     if (ok != true) return;
-    await _send('PIN $pin');
+    final ack = Completer<bool>();
+    final sub = c.ble.lines.listen((line) {
+      final result = parseSensorPinAck(line);
+      if (result != null && !ack.isCompleted) ack.complete(result);
+    });
+    try {
+      await c.send('PIN $pin');
+      final accepted = await ack.future.timeout(const Duration(seconds: 5));
+      if (!accepted) {
+        _snack('PIN abgelehnt. Geräteschlüssel und Speicher prüfen. Kopplung bleibt erhalten.');
+        return;
+      }
+    } catch (_) {
+      _snack('PIN-Änderung nicht bestätigt. Kopplung prüfen.');
+      return;
+    } finally {
+      await sub.cancel();
+    }
+    if (!mounted) return;
     _pinCtrl.clear();
     /* Der Sensor startet jetzt neu und legt die neue PIN an. Der alte
      * Android-Bond gehört zur alten PIN und macht den nächsten Versuch
@@ -1804,21 +1810,24 @@ class _SensorPageState extends State<SensorPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Löscht Kalibrierung (100 % und Nullpunkt), Tankform, Konfiguration, '
-          'Name und gespeicherte NMEA2000-Adresse. Der Sensor startet danach '
-          'neu.',
-          style: TextStyle(color: Colors.grey, fontSize: 13),
+        Text(
+          supportsSensorCommunicationReset(c.status?.version)
+              ? 'Kalibrierung und Tankdaten bleiben erhalten. Danach gilt die Werks-PIN.'
+              : 'Gesperrt. Ältere Firmware würde die Kalibrierung löschen. '
+                  'Kommunikationsreset ab Sensor-Firmware 2.3.0.',
+          style: const TextStyle(color: Colors.grey, fontSize: 13),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           icon: const Icon(Icons.restart_alt, size: 18),
-          label: const Text('Auf Werkszustand zurücksetzen…'),
+          label: const Text('Kommunikation zurücksetzen…'),
           style: OutlinedButton.styleFrom(
             foregroundColor: cs.error,
             side: BorderSide(color: cs.error),
           ),
-          onPressed: _confirmFactoryReset,
+          onPressed: supportsSensorCommunicationReset(c.status?.version)
+              ? _confirmFactoryReset
+              : null,
         ),
       ],
     );
@@ -1943,7 +1952,11 @@ class _SensorPageState extends State<SensorPage> {
     // Plausibilitätsprüfung: falsche Dateien (z. B. die Bootloader-.bin oder
     // eine beliebige Fremddatei) gar nicht erst übertragen – der Bootloader
     // prüft nur die Transfer-CRC, nicht den Inhalt.
-    final imgErr = validateAppImage(fw);
+    final imgErr = validateAppImage(fw) ??
+        (sensorUpdateKeepsPinFormat(c.status?.version, fw)
+            ? null
+            : 'Ziel-Firmware kennt den geschützten PIN-Datensatz nicht. '
+                'Bitte LevelSense 2.3.0 oder neuer wählen.');
     if (imgErr != null) {
       if (mounted) {
         await showDialog<void>(

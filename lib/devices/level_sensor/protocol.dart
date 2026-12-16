@@ -371,3 +371,29 @@ String buildLinCommand(List<int> points) {
   }
   return 'LIN ${points.join(',')}';
 }
+
+/// Only the calibration-preserving RESETCOMM command is used by this app.
+bool supportsSensorCommunicationReset(String? version) {
+  final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)$').firstMatch(version ?? '');
+  if (m == null) return false;
+  final major = int.tryParse(m[1]!);
+  final minor = int.tryParse(m[2]!);
+  return major == 2 && minor != null && minor >= 3;
+}
+
+bool? parseSensorPinAck(String line) {
+  switch (line.trim()) {
+    case 'OK PIN':
+      return true;
+    case 'ERR PIN':
+      return false;
+    default:
+      return null;
+  }
+}
+
+/// Local compatibility check only. The bootloader checks hardware and transfer CRC.
+bool sensorUpdateKeepsPinFormat(String? current, List<int> image) {
+  if (!supportsSensorCommunicationReset(current)) return true;
+  return String.fromCharCodes(image).contains('RESETCOMM\u0000');
+}
