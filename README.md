@@ -60,6 +60,9 @@ eigenen Ordner unter `lib/devices/`.
   Firmware-Update über BLE mit `.ldimg` (`dimmer_update.dart`, Schema 2
   aus `CAN_UPDATE_PROTOCOL.md` in Op 0x30, Referenz `ble_update.py`):
   Datei vom Handy oder aus den GitHub-Releases von `LED_DIMMER_FW`.
+  Die automatische Suche berücksichtigt nur Releases. Im Entwicklermodus
+  ist zusätzlich die Debug-Firmware (`-dev.ldimg`, UART aktiv) wählbar.
+  Bei lokalen Dateien prüft die App auch die eingebettete Versionskennung.
 
 Ein neuer Gerätetyp bekommt einen eigenen Ordner unter `lib/devices/` mit
 einer Unterklasse von `ProteusLink` (Profil + Empfangsweg), einer von

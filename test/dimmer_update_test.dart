@@ -3,6 +3,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fuellstand_app/core/github_releases.dart';
+import 'package:fuellstand_app/devices/led_dimmer/dimmer_firmware.dart';
 import 'package:fuellstand_app/devices/led_dimmer/dimmer_protocol.dart';
 import 'package:fuellstand_app/devices/led_dimmer/dimmer_update.dart';
 
@@ -142,6 +144,30 @@ class FakeDimmer implements DimmerUpdateTransport {
 }
 
 void main() {
+  test('Release first, debug only with developer options, even from cache', () {
+    FirmwareAsset asset(String suffix) => FirmwareAsset(
+        version: '0.2.1',
+        releaseName: 'LED Dimmer v0.2.1',
+        assetName: 'LED_Dimmer_app_v0.2.1$suffix.ldimg',
+        url: 'https://example.org/fw',
+        size: 100);
+    final debug = asset('-dev'), release = asset('');
+    final cache = [debug, asset('-unknown'), release];
+    expect(dimmerFirmwareOptions(cache, developer: false), [release]);
+    expect(dimmerFirmwareOptions(cache, developer: true), [release, debug]);
+    expect(dimmerFirmwareOptions([debug], developer: false), isEmpty);
+    expect(dimmerFirmwareOptions(cache, developer: false), [release]);
+    expect(isDimmerDebugName(debug.assetName), isTrue);
+    expect(isDimmerDebugName(release.assetName), isFalse);
+  });
+
+  test('Local image identifies debug independently of filename', () {
+    LdImage image(String version) => LdImage.parse(
+        makeImage('LED-Dimmer App $version'.codeUnits, 0x201));
+    expect(image('0.2.1-dev').isDebug, isTrue);
+    expect(image('0.2.1').isDebug, isFalse);
+  });
+
   final rnd = Random(7);
   final data = List.generate(3000, (_) => rnd.nextInt(256));
   final file = makeImage(data, 0x00000202);

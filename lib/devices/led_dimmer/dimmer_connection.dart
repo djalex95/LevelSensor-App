@@ -4,7 +4,9 @@ import '../../core/debug_log.dart';
 import '../../core/device_connection.dart';
 import '../../core/device_registry.dart';
 import '../../core/github_releases.dart';
+import '../../ui/dev_mode.dart';
 import 'dimmer_ble.dart';
+import 'dimmer_firmware.dart';
 import 'dimmer_protocol.dart';
 import 'dimmer_update.dart';
 
@@ -204,8 +206,10 @@ class DimmerConnection extends DeviceConnection {
     try {
       if (fwAssets.isEmpty) fwAssets = await fwRepo.fetchAssets('.ldimg');
       final cur = info?.appVersionText;
-      if (fwAssets.isEmpty || cur == null) return;
-      final latest = fwAssets.first.version; // neueste zuerst
+      final stable = dimmerFirmwareOptions(fwAssets, developer: false);
+      if (cur == null) return;
+      if (stable.isEmpty) return setUpdateInfo(null, false);
+      final latest = stable.first.version;
       setUpdateInfo(latest, isNewerVersion(latest, cur));
     } catch (_) {/* offline, Repo privat o. ä. – still ignorieren */}
   }
@@ -219,6 +223,9 @@ class DimmerConnection extends DeviceConnection {
   /// und Live-Werte; der Updater verbindet nach ENTER und BOOT selbst neu.
   Future<void> runUpdate(LdImage image, DeviceRegistry registry,
       void Function(String status, double progress) onProgress) async {
+    if (image.isDebug && !DevMode.on) {
+      throw DimmerUpdateError('Debug-Firmware erfordert den Entwicklermodus.');
+    }
     final active = registry.dfuActive;
     if (active != null && active != this) {
       throw DimmerUpdateError(

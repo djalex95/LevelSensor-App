@@ -6,6 +6,7 @@ import '../../core/device_registry.dart';
 import '../../core/github_releases.dart';
 import '../../ui/dev_mode.dart';
 import 'dimmer_connection.dart';
+import 'dimmer_firmware.dart';
 import 'dimmer_page.dart' show formatAmps, formatVolts, levelPercent;
 import 'dimmer_protocol.dart';
 import 'dimmer_update.dart';
@@ -62,13 +63,14 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
   void initState() {
     super.initState();
     c.addListener(_onConn);
-    _fwAssets = DimmerConnection.fwAssets;
-    if (_fwAssets.isNotEmpty) _fwSel = _fwAssets.first;
+    DevMode.enabled.addListener(_onDevMode);
+    _refreshOptions();
     _seed();
   }
 
   @override
   void dispose() {
+    DevMode.enabled.removeListener(_onDevMode);
     c.removeListener(_onConn);
     _nameCtrl.dispose();
     _nameFocus.dispose();
@@ -81,6 +83,21 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
     _pin1Ctrl.dispose();
     _pin2Ctrl.dispose();
     super.dispose();
+  }
+
+  void _refreshOptions() {
+    _fwAssets = dimmerFirmwareOptions(DimmerConnection.fwAssets,
+        developer: DevMode.on);
+    if (!_fwAssets.contains(_fwSel)) {
+      _fwSel = _fwAssets.isEmpty ? null : _fwAssets.first;
+    }
+  }
+
+  void _onDevMode() {
+    setState(() {
+      _refreshOptions();
+      _fwError = null;
+    });
   }
 
   void _onConn() {
@@ -282,7 +299,9 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
                 for (final a in _fwAssets)
                   DropdownMenuItem(
                       value: a,
-                      child: Text('${a.label}  (${a.assetName})',
+                      child: Text(isDimmerDebugName(a.assetName)
+                          ? 'Debug · ${a.label} · UART aktiv'
+                          : 'Release · ${a.label}',
                           overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (a) => setState(() => _fwSel = a),
@@ -340,9 +359,8 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
       final assets =
           await DimmerConnection.fwRepo.fetchAssets('.ldimg');
       DimmerConnection.fwAssets = assets;
-      _fwAssets = assets;
-      _fwSel = assets.isNotEmpty ? assets.first : null;
-      if (assets.isEmpty) _fwError = 'Kein Release mit .ldimg-Datei gefunden.';
+      _refreshOptions();
+      if (_fwAssets.isEmpty) _fwError = 'Kein Release mit .ldimg-Datei gefunden.';
     } catch (e) {
       _fwError = 'Releases nicht abrufbar ($e). Ist das Firmware-Repository '
           'öffentlich? Sonst die .ldimg-Datei aufs Handy kopieren und '
@@ -353,14 +371,14 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
 
   Future<void> _installRelease() async {
     final a = _fwSel;
-    if (a == null) return;
+    if (a == null || (!DevMode.on && isDimmerDebugName(a.assetName))) return;
     setState(() {
       _updStatus = 'Lade ${a.assetName}…';
       _updDone = false;
     });
     try {
       final bytes = await GithubReleases.download(a.url);
-      await _install(bytes, a.assetName);
+      await _install(bytes, a.assetName, asset: a);
     } catch (e) {
       if (mounted) setState(() => _updStatus = 'Download fehlgeschlagen: $e');
     }
@@ -381,7 +399,7 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
     }
   }
 
-  Future<void> _install(Uint8List bytes, String name) async {
+  Future<void> _install(Uint8List bytes, String name, {FirmwareAsset? asset}) async {
     LdImage img;
     try {
       img = LdImage.parse(bytes);
@@ -389,15 +407,25 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
       if (mounted) setState(() => _updStatus = '$name: ${e.message}');
       return;
     }
-    final cur = c.bootloaderMode ? null : c.info?.appVersionText;
     if (!mounted) return;
+    if (asset != null &&
+        (asset.version != img.versionText || isDimmerDebugName(name) != img.isDebug)) {
+      return _snack('Version oder Build stimmt nicht mit dem Download überein.');
+    }
+    final debug = img.isDebug || isDimmerDebugName(name);
+    if (debug && !DevMode.on) {
+      setState(() => _updStatus = null);
+      return _snack('Debug-Firmware erfordert den Entwicklermodus.');
+    }
+    final cur = c.bootloaderMode ? null : c.info?.appVersionText;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Firmware installieren?'),
+        title: Text(debug ? 'Debug-Firmware installieren?' : 'Firmware installieren?'),
         content: Text('$name\nVersion ${img.versionText}'
             '${cur != null ? ' (installiert: $cur)' : ''}\n\n'
-            'Alle Kanäle sind während des Updates aus. Die App in dieser '
+            "${debug ? 'Dieser Build ist für die Entwicklung bestimmt.\\n\\n' : ''}"
+            'Alle Kan\u00e4le sind w\u00e4hrend des Updates aus. Die App in dieser '
             'Zeit bitte im Vordergrund lassen.'),
         actions: [
           TextButton(
@@ -409,7 +437,8 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
         ],
       ),
     );
-    if (ok != true || !mounted) {
+    if (!mounted) return;
+    if (ok != true || (debug && !DevMode.on)) {
       setState(() => _updStatus = null);
       return;
     }

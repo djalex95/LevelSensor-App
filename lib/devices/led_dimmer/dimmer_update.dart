@@ -55,6 +55,11 @@ class LdImage {
 
   String get versionText => dimmerVersion(version);
 
+  // Die numerische Version im Manifest ist bei beiden Builds gleich.
+  // Auch lokal umbenannte Images anhand des eingebetteten CAN-Versionsstrings
+  // erkennen. Das ist eine Auswahlhilfe, keine Signaturprüfung.
+  late final bool isDebug = String.fromCharCodes(payload).contains('$versionText-dev');
+
   /// Prüft Kopf und Prüfsummen wie can_update.py parse_image.
   static LdImage parse(Uint8List data) {
     if (data.length < headerSize + 8) {
