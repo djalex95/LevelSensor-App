@@ -206,7 +206,8 @@ class DimmerConnection extends DeviceConnection {
     try {
       if (fwAssets.isEmpty) fwAssets = await fwRepo.fetchAssets('.ldimg');
       final cur = info?.appVersionText;
-      final stable = dimmerFirmwareOptions(fwAssets, developer: false);
+      final stable = dimmerFirmwareOptions(fwAssets,
+          developer: false, hw061: has(DimmerCap.hw061));
       if (cur == null) return;
       if (stable.isEmpty) return setUpdateInfo(null, false);
       final latest = stable.first.version;

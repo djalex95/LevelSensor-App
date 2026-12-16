@@ -13,6 +13,17 @@ import 'package:fuellstand_app/ui/dev_mode.dart';
 class _Registry extends Fake implements DeviceRegistry {}
 
 void main() {
+  test('Release-Auswahl trennt Rev 0.5 und 0.6.1', () {
+    final assets = [
+      for (final tag in ['', 'hw061_', 'hw099_'])
+        FirmwareAsset(version: '0.3.0', releaseName: 'Test',
+            assetName: 'LED_Dimmer_${tag}app_v0.3.0.ldimg',
+            url: 'https://example.org/fw', size: 100),
+    ];
+    expect(dimmerFirmwareOptions(assets, developer: false), [assets[0]]);
+    expect(dimmerFirmwareOptions(assets, developer: true, hw061: true), [assets[1]]);
+  });
+
   testWidgets('Developer toggle removes an already selected debug update',
       (tester) async {
     final connection = DimmerConnection(id: 'test', name: 'Test')

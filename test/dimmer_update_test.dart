@@ -14,11 +14,11 @@ int u32(List<int> b, int o) =>
     b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
 
 /// Wie bootloader/tools/package_image.py: Kopf + Image.
-Uint8List makeImage(List<int> data, int version, {int minBoot = 0x10000}) {
+Uint8List makeImage(List<int> data, int version, {int minBoot = 0x10000, int product = LdImage.product}) {
   final h = <int>[
     ...'LDIM'.codeUnits,
     ...le32(1),
-    ...le32(0x44494D31),
+    ...le32(product),
     ...le32(0x08012000),
     ...le32(version),
     ...le32(minBoot),
@@ -33,6 +33,8 @@ class FakeDimmer implements DimmerUpdateTransport {
   FakeDimmer({required this.appVersion});
 
   int appVersion;
+  int revision = 0;
+  int? bootRevision;
   bool inBootloader = false;
   bool linkUp = true;
   int reconnects = 0;
@@ -78,8 +80,8 @@ class FakeDimmer implements DimmerUpdateTransport {
       case UpdOp.info:
         final mode = inBootloader ? (session != null ? 3 : 1) : 0;
         return reply(seq, [
-          ...[0xFA, 0x9F, 2, 0x81, id, 0, mode, 0],
-          ...le32(0x00010202),
+          ...[0xFA, 0x9F, 2, 0x81, id, 0, mode, (inBootloader ? bootRevision ?? revision : revision) << 2],
+          ...le32(revision == 1 ? 0x10300 : 0x10202),
           ...le32(appVersion),
           ...le32(0),
           ...le32(0xFFFFFFFF),
@@ -196,6 +198,30 @@ void main() {
   });
 
   group('DimmerUpdater', () {
+    final newer = LdImage.parse(makeImage(data, 0x300,
+        minBoot: 0x10300, product: LdImage.product061));
+    test('Rev 0.6.1 akzeptiert passendes Image', () async {
+      final dev = FakeDimmer(appVersion: 0x201)..revision = 1;
+      await DimmerUpdater(dev, newer, onProgress: (_, __) {}).run();
+      expect(dev.appVersion, 0x300);
+    });
+    test('Falsche Revision in beiden Richtungen vor ENTER ablehnen', () async {
+      for (final rev in [0, 1, 2]) {
+        final dev = FakeDimmer(appVersion: 0x201)..revision = rev;
+        final up = DimmerUpdater(dev, rev == 0 ? newer : LdImage.parse(file),
+            onProgress: (_, __) {});
+        await expectLater(up.run(), throwsA(isA<DimmerUpdateError>()));
+        expect(dev.inBootloader, isFalse);
+        expect(dev.session, isNull);
+      }
+    });
+    test('Andere Platine nach Reconnect vor BEGIN abweisen', () async {
+      final dev = FakeDimmer(appVersion: 0x201)..revision = 1..bootRevision = 0;
+      final up = DimmerUpdater(dev, newer, onProgress: (_, __) {});
+      await expectLater(up.run(), throwsA(isA<DimmerUpdateError>()));
+      expect(dev.session, isNull);
+      expect(dev.written, isEmpty);
+    });
     test('kompletter Ablauf aus der laufenden App', () async {
       final dev = FakeDimmer(appVersion: 0x00000201);
       final steps = <String>[];

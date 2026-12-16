@@ -42,6 +42,8 @@ class LdImage {
 
   static const int headerSize = 48;
   static const int product = 0x44494D31; // "1MID"
+  static const int product061 = 0x4C440061;
+  bool get hw061 => _u32(header, 8) == product061;
   static const int appBase = 0x08012000;
 
   final Uint8List header;
@@ -70,7 +72,8 @@ class LdImage {
     final magic = String.fromCharCodes(h.sublist(0, 4));
     if (magic != 'LDIM' ||
         _u32(h, 4) != 1 ||
-        _u32(h, 8) != product ||
+        (_u32(h, 8) != product && _u32(h, 8) != product061) ||
+        (_u32(h, 8) == product061 && _u32(h, 20) < 0x10300) ||
         _u32(h, 12) != appBase) {
       throw DimmerUpdateError(
           'Das ist kein .ldimg-Image des LED-Dimmers (falsche Datei?).');
@@ -251,22 +254,29 @@ class DimmerUpdater {
           '$updMinPayload). Die MTU-Anfrage hat nicht geklappt.');
     }
     onProgress('Update wird vorbereitet…', 0);
+    void checkBoard(UpdInfo device) {
+      if ((device.flags >> 2) != (image.hw061 ? 1 : 0)) {
+        throw DimmerUpdateError('Firmware und Platinenrevision passen nicht zusammen.');
+      }
+      if (device.bootVersion < image.minBoot) {
+        throw DimmerUpdateError('Benötigter Bootloader ${dimmerVersion(image.minBoot)}, '
+            'vorhanden ${dimmerVersion(device.bootVersion)}.');
+      }
+    }
+
     var state = await info();
+    checkBoard(state);
     if (state.inApp) {
       onProgress('Firmware ${dimmerVersion(state.appVersion)} läuft, '
           'wechsle in den Bootloader…', 0);
       await _resetCommand(UpdOp.enter, 'UPD', 'Wechsel in den Bootloader');
       onProgress('Neu verbunden, prüfe Bootloader…', 0);
       state = await info();
+      checkBoard(state);
     }
     if (state.inApp) {
       throw DimmerUpdateError('Der Dimmer ist nicht in den Bootloader '
           'gewechselt.');
-    }
-    if (state.bootVersion < image.minBoot) {
-      throw DimmerUpdateError('Das Image braucht Bootloader '
-          '${dimmerVersion(image.minBoot)}, vorhanden ist '
-          '${dimmerVersion(state.bootVersion)}.');
     }
 
     final session = 1 + _rnd.nextInt(255);
@@ -337,6 +347,7 @@ class DimmerUpdater {
         'Firmware…', 1);
     await _resetCommand(UpdOp.boot, 'RUN', 'Start der Firmware');
     state = await info();
+    checkBoard(state);
     if (!state.inApp) {
       throw DimmerUpdateError('Die Firmware ist nicht gestartet, der Dimmer '
           'ist noch im Bootloader.');

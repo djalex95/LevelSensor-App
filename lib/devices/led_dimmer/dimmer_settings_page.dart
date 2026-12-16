@@ -87,7 +87,7 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
 
   void _refreshOptions() {
     _fwAssets = dimmerFirmwareOptions(DimmerConnection.fwAssets,
-        developer: DevMode.on);
+        developer: DevMode.on, hw061: c.has(DimmerCap.hw061));
     if (!_fwAssets.contains(_fwSel)) {
       _fwSel = _fwAssets.isEmpty ? null : _fwAssets.first;
     }
@@ -408,6 +408,10 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
       return;
     }
     if (!mounted) return;
+    if (img.hw061 != c.has(DimmerCap.hw061)) {
+      setState(() => _updStatus = 'Diese Firmware passt nicht zur Platinenrevision.');
+      return;
+    }
     if (asset != null &&
         (asset.version != img.versionText || isDimmerDebugName(name) != img.isDebug)) {
       return _snack('Version oder Build stimmt nicht mit dem Download überein.');

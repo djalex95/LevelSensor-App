@@ -88,6 +88,7 @@ class DimmerCap {
   static const update = 1 << 3;
   static const pin = 1 << 4;
   static const bootloader = 1 << 5;
+  static const hw061 = 1 << 6;
 }
 
 /// Anzahl Kanäle des Dimmers (CH1..CH4).
