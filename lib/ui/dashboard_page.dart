@@ -1,7 +1,8 @@
+import '../devices/probe.dart';
 import 'dart:async';
 import 'dart:io' show File, Platform;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -188,13 +189,13 @@ class _DashboardPageState extends State<DashboardPage>
 
   Future<void> _init() async {
     _loadViewMode();
-    await _requestPermissions();
+    final granted = await _requestPermissions();
     _loadAppVersion();
     if (BuildConfig.selfUpdate) {
       _checkAppUpdate(); // unabhängig von den Sensorverbindungen, parallel
     }
     await _registry.load();
-    _registry.start(); // alle bekannten Sensoren verbinden + Auto-Reconnect
+    if (mounted && granted) _registry.start(); // alle bekannten Sensoren verbinden + Auto-Reconnect
   }
 
   @override
@@ -242,14 +243,21 @@ class _DashboardPageState extends State<DashboardPage>
     ));
   }
 
-  Future<void> _requestPermissions() async {
-    if (Platform.isAndroid) {
-      await [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.locationWhenInUse,
-      ].request();
+  Future<bool> _requestPermissions() async {
+    if (!Platform.isAndroid) return true;
+    final sdk = await const MethodChannel('app/screen').invokeMethod<int>('sdk');
+    final required = (sdk ?? 31) >= 31
+        ? [Permission.bluetoothScan, Permission.bluetoothConnect]
+        : [Permission.locationWhenInUse];
+    final result = await required.request();
+    if (required.every((p) => result[p]?.isGranted == true)) return true;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text((sdk ?? 31) >= 31 ? 'Bitte Zugriff auf Geräte in der Nähe erlauben.' :
+          'Android benötigt die Standortfreigabe zur Bluetooth-Suche.'),
+      action: const SnackBarAction(label: 'Einstellungen', onPressed: openAppSettings)));
     }
+    return false;
   }
 
   Future<void> _loadAppVersion() async {
@@ -327,8 +335,12 @@ class _DashboardPageState extends State<DashboardPage>
   // ---------------- Sensor suchen / hinzufügen ----------------
 
   Future<void> _startScan() async {
-    await _requestPermissions();
+    if (!await _requestPermissions() || !mounted || _probing) return;
+    _registry.start();
     try {
+      if (FlutterBluePlus.adapterStateNow == BluetoothAdapterState.off) {
+        throw StateError('Bitte Bluetooth einschalten.');
+      }
       await FlutterBluePlus.startScan(timeout: const Duration(seconds: 8));
     } catch (e) {
       if (mounted) {
@@ -355,7 +367,7 @@ class _DashboardPageState extends State<DashboardPage>
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Row(
                     children: [
-                      Text('Gerät hinzufügen',
+                      Text('BLE-Gerät hinzufügen',
                           style: Theme.of(ctx).textTheme.titleMedium),
                       const Spacer(),
                       StreamBuilder<bool>(
@@ -376,6 +388,8 @@ class _DashboardPageState extends State<DashboardPage>
                     ],
                   ),
                 ),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text('${CanProduct.relay.name} ${CanProduct.relay.board} benötigt ein CAN-Gateway.')),
                 const Divider(height: 1),
                 Expanded(
                   child: StreamBuilder<List<ScanResult>>(
@@ -395,11 +409,11 @@ class _DashboardPageState extends State<DashboardPage>
                           final known =
                               _registry.byId(r.device.remoteId.str) != null;
                           return ListTile(
-                            leading: Icon(_registry.typeForScan(r).icon),
+                            leading: Icon(_registry.typeForScan(r)?.icon ?? Icons.help_outline),
                             title: Text(r.device.platformName),
                             subtitle: Text(known
                                 ? 'bereits in der Liste'
-                                : r.device.remoteId.str),
+                                : _registry.typeForScan(r)?.label ?? 'Unbekannt · zum Prüfen antippen'),
                             trailing: Text('${r.rssi} dBm'),
                             enabled: !known,
                             onTap: () => _addFromScan(r),
@@ -417,14 +431,22 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
+  bool _probing = false;
   Future<void> _addFromScan(ScanResult r) async {
+    if (_probing || _registry.dfuActive != null) return;
+    _probing = true;
+    Navigator.pop(context);
     try {
       await FlutterBluePlus.stopScan();
-    } catch (_) {}
-    final conn = _registry.addDevice(r.device.remoteId.str,
-        r.device.platformName, _registry.typeForScan(r));
-    if (mounted) Navigator.pop(context); // Sheet schließen
-    conn.connect(manual: true).catchError((_) {}); // direkter Verbindungsversuch
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gerät wird geprüft …')));
+      final type = await probeDevice(r.device);
+      if (!mounted || _registry.dfuActive != null || _registry.byId(r.device.remoteId.str) != null) return;
+      final conn = _registry.addDevice(r.device.remoteId.str, r.device.platformName, type);
+      await conn.connect(manual: true);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Geräteprüfung fehlgeschlagen: $e')));
+    } finally { _probing = false; }
   }
 
   // ---------------- Kachel-Menü (langer Druck) ----------------
@@ -593,7 +615,7 @@ class _DashboardPageState extends State<DashboardPage>
         key: ValueKey(sensors[i].id),
         child: _sensorTile(sensors[i], i),
       ),
-      onReorder: _registry.reorder,
+      onReorderItem: _registry.reorder,
       proxyDecorator: (child, _, __) =>
           Material(color: Colors.transparent, elevation: 6, child: child),
     );
@@ -609,6 +631,9 @@ class _DashboardPageState extends State<DashboardPage>
     final restarting = c is SensorConnection && c.pairingPaused;
     if (restarting) {
       stateText = c.pairingHint;
+      stateColor = cs.tertiary;
+    } else if (c is SensorConnection && c.awaitingPairingStatus && !c.bootloaderMode) {
+      stateText = 'Neustart noch nicht bestätigt';
       stateColor = cs.tertiary;
     } else if (c.connected) {
       stateText = c.bootloaderMode ? 'Bootloader-Modus' : 'verbunden';

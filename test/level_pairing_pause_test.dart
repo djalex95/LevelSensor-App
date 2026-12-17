@@ -52,6 +52,7 @@ void main() {
     expect(await device.preparePairing(), isTrue);
     expect(device.autoPending, isFalse);
     expect(second.pairingPaused, isFalse);
+    expect(second.awaitingPairingStatus, isFalse);
     expect(await device.preparePairing(), isFalse);
     expect(transport.calls, ['disconnect', 'forget']);
     expect(device.pairingHint, 'BLE startet neu …');
@@ -64,6 +65,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(resumes, 1);
     expect(device.pairingPaused, isFalse);
+    expect(device.awaitingPairingStatus, isTrue);
     device.dispose();
     second.dispose();
   });

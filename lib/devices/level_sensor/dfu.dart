@@ -123,12 +123,8 @@ class DfuTransfer {
       if (round > 4) throw StateError('Keine stabile Bootloader-Verbindung');
       if (ble.isConnected) {
         peer = await _probeVer();
-        if (peer == null || peer.startsWith('BLV')) {
-          // BLV: der Bootloader meldet sich. Keine Antwort: entweder ein
-          // alter Bootloader ohne VER-Kommando oder eine tote Verbindung -
-          // beides klärt der DFUS-Start unten von selbst.
-          break;
-        }
+        if (peer == null) throw StateError('Keine Versionsantwort. Flash bleibt unverändert.');
+        if (peer.startsWith('BLV;')) break;
         if (round >= 3) {
           throw Exception('Sensor wechselt nicht in den Update-Modus '
               '(antwortet weiterhin als App-Firmware).');
@@ -146,26 +142,8 @@ class DfuTransfer {
       await _reconnect();
       onProgress('Update wird vorbereitet…', 0);
     }
-    if (peer != null && peer.startsWith('BLV')) {
-      // Bootloader-Version melden (informativ).
-      final parts = peer.split(';');
-      if (parts.length > 1) onBootloaderVersion?.call(parts[1].trim());
-
-      // Varianten-Wache: ein provisioniertes Geraet meldet seine
-      // Hardware-Kennung aus dem OTP mit (BLV;<ver>;HWV=1003A). Passt
-      // das gewaehlte Image nicht dazu, JETZT abbrechen - der Flash ist
-      // noch unberuehrt, das Geraet bootet einfach zurueck in die App.
-      final m = RegExp(r'HWV=(\d+)').firstMatch(peer);
-      final deviceHwv = m == null ? null : int.tryParse(m.group(1)!);
-      if (assetHwVariant != null &&
-          deviceHwv != null &&
-          deviceHwv != assetHwVariant) {
-        throw Exception(
-            'Falsche Firmware-Variante: das Geraet ist laut OTP Variante '
-            '$deviceHwv, die gewaehlte Datei ist fuer $assetHwVariant. '
-            'Es wurde nichts geflasht.');
-      }
-    }
+    final version = requireBootloader(peer, assetHwVariant);
+    onBootloaderVersion?.call(version);
 
     // Check negotiated MTU before DFUS can erase the application.
     if (!ble.isConnected) throw StateError('Bootloader nicht verbunden');
@@ -174,7 +152,7 @@ class DfuTransfer {
     onProgress('Übertragung startet…', 0);
     final s = await _sendAndAwait(buildDfuStart(size, crc),
         (l) => l.startsWith('DFUS'), const Duration(seconds: 12));
-    if (!s.contains('OK')) throw Exception('Start abgelehnt: $s');
+    if (s != 'DFUS OK') throw Exception('Start abgelehnt: $s');
 
     // 4) Datenblöcke sequentiell senden. Robust gegen verlorene Bestätigungen:
     //    Bleibt das Ack aus, wird dasselbe Paket erneut gesendet. Die Position
@@ -217,9 +195,9 @@ class DfuTransfer {
     onProgress('Prüfe und schließe ab…', 1);
     final f = await _sendAndAwait(
         buildDfuEnd(), (l) => l.startsWith('DFUE'), const Duration(seconds: 20));
-    if (!f.contains('OK')) throw Exception('Abschluss fehlgeschlagen: $f');
+    if (f != 'DFUE OK') throw Exception('Abschluss fehlgeschlagen: $f');
 
-    onProgress('Update erfolgreich – Sensor startet neu.', 1);
+    onProgress('Übertragen – Start ausstehend.', 1);
   }
 
   Future<void> _reconnect() async {
@@ -257,4 +235,14 @@ class DfuTransfer {
   Future<String> _sendAndAwait(
       List<int> data, bool Function(String) match, Duration timeout) =>
       ble.exchange(() => ble.sendData(data), match, timeout);
+}
+
+String requireBootloader(String? response, int? variant) {
+  final m = RegExp(r'^BLV;(1\.(\d+)\.(\d+));HWV=(\d{4})[A-Z]?$').firstMatch(response ?? '');
+  if (m == null || variant == null || int.parse(m[4]!) != variant ||
+      !const {1000,1001,1003}.contains(variant) ||
+      int.parse(m[2]!) < 1 || (int.parse(m[2]!) == 1 && int.parse(m[3]!) < 2)) {
+    throw StateError('Bootloader ab 1.1.2 mit passender HWV erforderlich. Kein Löschbefehl gesendet.');
+  }
+  return m[1]!;
 }

@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'sensor_ble.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../../core/camper_module.dart';
@@ -23,11 +24,9 @@ class LevelSensorType extends DeviceType {
   @override
   IconData get icon => Icons.sensors;
 
-  /// Der Sensor wirbt mit dem Namen, den ihm der Nutzer gegeben hat, und
-  /// ist daran nicht sicher zu erkennen. Er ist deshalb der Standardtyp
-  /// (erster Eintrag in deviceTypes) und meldet hier nie einen Treffer.
   @override
-  bool matchesScan(ScanResult r) => false;
+  bool matchesScan(ScanResult r) =>
+      r.advertisementData.serviceUuids.contains(ProteusBle.proteusE.serviceUuid);
 
   @override
   DeviceConnection create(String id, String name) =>

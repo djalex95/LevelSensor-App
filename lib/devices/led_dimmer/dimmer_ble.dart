@@ -37,6 +37,8 @@ class DimmerLink extends ProteusLink {
   final Map<int, Completer<DimmerMessage>> _pending = {};
   Future<void> _queue = Future.value();
   int _seq = 0;
+  int _session = 0;
+  int? _expectedOp;
 
   /// Ereignisse (EVT_CHANNEL, EVT_STATUS).
   Stream<DimmerMessage> get events => _events.stream;
@@ -53,13 +55,16 @@ class DimmerLink extends ProteusLink {
       _events.add(m);
       return;
     }
-    onTrace?.call('< ${_hex(data)}');
+    if (_expectedOp != m.op || !_pending.containsKey(m.seq)) return;
+    if (m.op != DimmerOp.setPin) onTrace?.call('< ${_hex(data)}');
     final c = _pending.remove(m.seq);
     if (c != null && !c.isCompleted) c.complete(m);
   }
 
   @override
   void onReset() {
+    _session++;
+    _expectedOp = null;
     final waiting = _pending.values.toList();
     _pending.clear();
     for (final c in waiting) {
@@ -80,21 +85,26 @@ class DimmerLink extends ProteusLink {
       [List<int> args = const [],
       bool repeatable = true,
       Duration timeout = const Duration(seconds: 1)]) {
-    final run = _queue.then((_) => _request(op, args, repeatable, timeout));
+    final session = _session;
+    final run = _queue.then((_) => _request(session, op, args, repeatable, timeout));
     _queue = run.then((_) {}, onError: (_) {});
     return run;
   }
 
   Future<DimmerMessage> _request(
-      int op, List<int> args, bool repeatable, Duration timeout) async {
+      int session, int op, List<int> args, bool repeatable, Duration timeout) async {
     var timeouts = 0;
     var busy = 0;
     while (true) {
+      if (session != _session) throw StateError('Verbindung gewechselt');
+      _expectedOp = op;
       final seq = _seq = (_seq + 1) & 0xFF;
       final c = Completer<DimmerMessage>();
+      // Reset may reject the response before the write completes.
+      c.future.ignore();
       _pending[seq] = c;
       final packet = [op, seq, ...args];
-      onTrace?.call('> ${_hex(packet)}');
+      if (op != DimmerOp.setPin) onTrace?.call('> ${_hex(packet)}');
       try {
         await write(packet);
       } catch (e) {
@@ -109,6 +119,7 @@ class DimmerLink extends ProteusLink {
         if (repeatable && ++timeouts < 2) continue;
         throw DimmerTimeout(op);
       }
+      if (session != _session) throw StateError('Verbindung gewechselt');
       if (m.status == DimmerStatus.busy && ++busy < 4) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         continue;

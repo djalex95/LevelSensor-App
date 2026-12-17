@@ -228,6 +228,7 @@ class SensorBackup {
   static const int formatVersion = 1;
 
   final DateTime created;
+  final String? sourceId;
   final String? sourceName; // Name des Sensors zum Zeitpunkt der Sicherung
   final String? firmware;
   final int? hwVariant;
@@ -245,6 +246,7 @@ class SensorBackup {
 
   const SensorBackup({
     required this.created,
+    this.sourceId,
     this.sourceName,
     this.firmware,
     this.hwVariant,
@@ -265,7 +267,8 @@ class SensorBackup {
         'format': formatVersion,
         'erstellt': created.toIso8601String(),
         'quelle': {
-          'name': sourceName,
+          if (sourceId != null) 'device': sourceId,
+        'name': sourceName,
           'firmware': firmware,
           'hw_variante': hwVariant,
           'hw_platine': hwSuffix,
@@ -329,14 +332,18 @@ class SensorBackup {
       return n;
     }
 
+    if (cfg['name'] != null && RegExp(r'[\x00-\x1f\x7f]').hasMatch(cfg['name'] as String)) {
+      throw const FormatException('Ungültiger Sensorname');
+    }
     return SensorBackup(
       created: DateTime.tryParse('${j['erstellt']}') ?? DateTime(1970),
+      sourceId: src['device'] as String?,
       sourceName: src['name'] as String?,
       firmware: src['firmware'] as String?,
       hwVariant: (src['hw_variante'] as num?)?.round(),
       hwSuffix: src['hw_platine'] as String?,
       calibrated: cfg['kalibriert'] == true,
-      calValue: range('kalibrierwert', 1, 1000000),
+      calValue: cfg['kalibriert'] == true ? range('kalibrierwert', 1, 1000000) : null,
       calOffset: range('nullpunkt_offset', -30000, 30000),
       filter: range('filter_promille', 0, 990),
       fluidType: range('fluidtyp', 0, 15),

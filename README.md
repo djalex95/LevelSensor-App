@@ -1,5 +1,9 @@
 # Campertronic-App (Flutter)
 
+Aktuell ist Version 2.3.1 (Build 48). [Änderungen](RELEASE_NOTES.md) · [Firmwareauswahl und Rücksprünge](FIRMWARE_ROLLBACK.md)
+
+Für Android werden die signierte GitHub-APK und das Play-App-Bundle getrennt gebaut. Automatisches Signieren ist geschützten Tags mit hinterlegtem UPLOAD_CERT_SHA256 vorbehalten. Bei lokal signierten Releases die Signaturen beider Dateien mit der letzten veröffentlichten APK abgleichen.
+
 Handy-App für die Campertronic-Geräte über Bluetooth LE (Würth-Proteus-Module).
 Mehrere Geräte werden gleichzeitig verbunden und auf der Startseite angezeigt.
 Bis Version 2.2 hieß die App LevelSense; die applicationId

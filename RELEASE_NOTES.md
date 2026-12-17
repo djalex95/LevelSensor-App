@@ -1,3 +1,69 @@
+## App 2.3.1 · Build 48 · 18.12.2026
+
+- **LevelSense** zeigt die BLE-Neustartphase an und prüft beim Wiederherstellen Gerätekennung und Kalibrierung. Der vollständige Entwicklerreset löscht auch Tankdaten, Nullpunkt und 100-%-Wert. Die DAC-Werkskalibrierung bleibt erhalten.
+- **Firmwareauswahl** zeigt regulär stabile Releases für die passende Hardware. Testversionen sind optional im Entwicklermodus sichtbar. Nur geprüfte Rücksprünge stehen zur Auswahl. Lokale LevelSense-Updates unterstützen die geprüften BIN-Dateien 2.3.1 für 1000, 1001 und 1003.
+- **LED-Dimmer** blendet deaktivierte Ausgänge außerhalb der Einstellungen aus. Low-Light lässt sich gemeinsam für alle Kanäle übernehmen.
+- **Messung** bietet Liveverlauf und Einzelaufnahme über 10, 30 oder 60 Sekunden sowie eine einzelne PWM-Periode bei unterstützter Firmware. Die Spannungskurve lässt sich glätten. Minimum und Maximum bleiben ungefiltert.
+- **Hinweis zum Dimmer** Nach dem Speichern im neuen EEPROM-Format ab 0.2.6 bzw. 0.3.5 können ältere Firmwarestände die Einstellungen nicht mehr lesen. Kein Downgrade durchführen.
+
+## App 2.3.1-rc.3 · Build 47 · 18.12.2026
+
+- VIN 1 und VIN 2 zeigen bei Live- und zeitgesteuerten Einzelaufnahmen
+  standardmäßig einen geglätteten Verlauf der Intervallminima mit mindestens
+  1 V Anzeigebereich. „Kurve glätten“ lässt sich auch während der Messung
+  abschalten. Der Tiefstwert ist markiert. Min. und Max. bleiben ungefiltert.
+- Strommessung und einzelne PWM-Perioden bleiben unverändert.
+
+## App 2.3.1-rc.3 · Build 46 · 18.12.2026
+
+Lokaler Teststand für Android.
+
+- **Dimmer-Messung** mit 10, 30 oder 60 Sekunden für Einzelaufnahme und Live.
+  Die Kurve füllt das Diagramm von links nach rechts. Danach endet die
+  Einzelaufnahme oder die Liveansicht zeigt fortlaufend das letzte Zeitfenster.
+- Die App fragt Messwerte möglichst alle 50 ms ab und zeigt die erreichte
+  Abfragerate an. Die ADC-Abtastung der Firmware bleibt unverändert.
+- Für kurze Vorgänge bleibt unter Einzelaufnahme die Option „1 PWM-Periode“.
+
+## App 2.3.1-rc.3 · Build 45 · 17.12.2026
+
+Lokaler Teststand für Android. Änderungen seit App 2.3.0.
+
+### LED-Dimmer
+
+- Deaktivierte Kanäle bleiben in den Einstellungen erreichbar. Die Gerätekachel,
+  die Bedienseite, die Camper-Ansicht und die Auswahl der Strommessungen zeigen
+  nur aktive Kanäle. Die Kanalnummern bleiben erhalten.
+- Unter **Low-Light für alle Kanäle** lässt sich die Helligkeit für einen langen
+  Tastendruck bei ausgeschaltetem Licht gemeinsam einstellen. Bei unterschiedlichen
+  Altwerten schlägt die App den Wert von Kanal 1 vor. Erst **Für alle übernehmen**
+  ersetzt die Werte aller vier Kanäle, auch der deaktivierten.
+- Die Messansicht zeigt die Eingangsspannungen und bei Rev. 0.6.1 auch die
+  Kanalströme, sofern die Firmware diese Messungen unterstützt.
+- Der PIN-Befehl und seine Antwort erscheinen nicht mehr im Verbindungsprotokoll.
+
+**Hinweis zum Firmwaretest.** Ab 0.2.6 für Rev. 0.5 und 0.3.5 für Rev. 0.6.1
+speichert der Dimmer einen gemeinsamen Low-Light-Wert im EEPROM. Sobald das
+neue Format gespeichert ist, können ältere Firmwarestände diese Einstellungen
+nicht mehr lesen. Danach kein Downgrade durchführen.
+
+### LevelSense
+
+- Nach einem Reset zeigt die App den BLE-Neustart mit einer kurzen Wartezeit an.
+- Der vollständige Entwicklerreset löscht auch Tankdaten, Nullpunkt und
+  100-%-Wert. Die DAC-Werkskalibrierung bleibt erhalten.
+- Beim Wiederherstellen übernimmt die App Kalibrierwerte nur mit Bestätigung
+  für dasselbe Gerät und dieselbe Hardwarevariante. Sie prüft die geschriebenen
+  Werte durch erneutes Auslesen.
+
+### Firmwareauswahl
+
+- Die reguläre GitHub-Auswahl zeigt stabile Versionen. Testversionen lassen sich
+  im Entwicklermodus unter **Firmware-Update → Update-Einstellungen** zuschalten.
+  Die stabile Version hat Vorrang vor einem RC derselben Versionsnummer.
+- Die Liste bietet ältere Firmware nur für ausdrücklich geprüfte Rücksprünge
+  der passenden Hardwarevariante an. Lokale Dateien werden separat geprüft.
+
 ## App 2.3.0
 
 Aus LevelSense wird Campertronic: eine App für alle Geräte, als zweites

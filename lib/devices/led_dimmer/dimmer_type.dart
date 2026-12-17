@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../../core/camper_module.dart';
@@ -8,7 +8,6 @@ import '../../core/device_type.dart';
 import 'dimmer_ble.dart';
 import 'dimmer_connection.dart';
 import 'dimmer_page.dart';
-import 'dimmer_protocol.dart';
 
 /// Gerätetyp LED-Dimmer (4 Kanäle, Würth Proteus IV).
 class LedDimmerType extends DeviceType {
@@ -32,8 +31,7 @@ class LedDimmerType extends DeviceType {
     if (adv.serviceUuids.contains(DimmerLink.proteusIV.serviceUuid)) {
       return true;
     }
-    final name =
-        adv.advName.isNotEmpty ? adv.advName : r.device.platformName;
+    final name = adv.advName.isNotEmpty ? adv.advName : r.device.platformName;
     return name.startsWith('LED-Dimmer-');
   }
 
@@ -50,9 +48,7 @@ class LedDimmerType extends DeviceType {
   @override
   List<CamperModule> camperModules(DeviceConnection conn) {
     final c = conn as DimmerConnection;
-    return [
-      for (var ch = 0; ch < dimmerChannels; ch++) _channelModule(c, ch),
-    ];
+    return [for (final ch in c.visibleChannels) _channelModule(c, ch)];
   }
 
   CamperModule _channelModule(DimmerConnection c, int ch) {
@@ -112,9 +108,13 @@ class LedDimmerType extends DeviceType {
     final cs = Theme.of(context).colorScheme;
     final hint = Theme.of(context).hintColor;
     if (c.channels.every((r) => r == null)) {
-      return Text('Noch keine Kanaldaten empfangen.',
-          style: TextStyle(color: hint, fontSize: 13));
+      return Text(
+        'Noch keine Kanaldaten empfangen.',
+        style: TextStyle(color: hint, fontSize: 13),
+      );
     }
+    final visible = c.visibleChannels;
+    if (visible.isEmpty) return const Text('Keine aktiven Kanäle');
     Widget cell(int ch) {
       final r = c.channels[ch];
       final onOff = c.configs[ch]?.onOff ?? false;
@@ -135,31 +135,45 @@ class LedDimmerType extends DeviceType {
       }
       return Row(
         children: [
-          Icon(r?.on == true ? Icons.lightbulb : Icons.lightbulb_outline,
-              size: 16, color: color),
+          Icon(
+            r?.on == true ? Icons.lightbulb : Icons.lightbulb_outline,
+            size: 16,
+            color: color,
+          ),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(c.channelLabel(ch),
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13)),
+            child: Text(
+              c.channelLabel(ch),
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
           ),
-          Text(text,
-              style: TextStyle(
-                  fontSize: 13, color: color, fontWeight: FontWeight.w600)),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 13,
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       );
     }
 
     return Column(
       children: [
-        for (var row = 0; row < dimmerChannels; row += 2)
+        for (var row = 0; row < visible.length; row += 2)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: Row(
               children: [
-                Expanded(child: cell(row)),
+                Expanded(child: cell(visible[row])),
                 const SizedBox(width: 16),
-                Expanded(child: cell(row + 1)),
+                Expanded(
+                  child: row + 1 < visible.length
+                      ? cell(visible[row + 1])
+                      : const SizedBox.shrink(),
+                ),
               ],
             ),
           ),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../core/device_connection.dart';
 import '../../core/github_releases.dart';
+import '../../core/firmware_policy.dart';
 import 'protocol.dart';
 import 'sensor_ble.dart';
 
@@ -17,6 +18,10 @@ class SensorConnection extends DeviceConnection {
   // The MCU acknowledges the flash commit before rebooting. The Proteus
   // then needs an idle radio for name, security mode, PIN and bond changes.
   Timer? _pinTimer;
+  // A BLE connection alone cannot confirm the firmware has resumed.
+  bool _awaitingStatus = false;
+  bool get awaitingPairingStatus => _awaitingStatus;
+
   bool _removingBond = false;
   bool get pairingPaused => _pinTimer != null || _removingBond;
   String get pairingHint => _pinTimer != null
@@ -38,6 +43,7 @@ class SensorConnection extends DeviceConnection {
   /// Call only after a positive PIN or communication reset acknowledgement.
   Future<bool> preparePairing() async {
     if (pairingPaused || _closed) return false;
+    _awaitingStatus = true;
     _removingBond = true;
     _pinTimer = Timer(const Duration(seconds: 5), () {
       _pinTimer = null;
@@ -84,6 +90,12 @@ class SensorConnection extends DeviceConnection {
   /// Zuletzt geladene Firmware-Assets, für alle Sensoren gemeinsam. Die
   /// Update-Seite filtert selbst nach Hardware-Variante.
   static List<FirmwareAsset> fwAssets = [];
+
+  int? _bootVariant;
+  int? get firmwareVariant => bootloaderMode ? _bootVariant : status?.hwVariant;
+  String? get installedVersion => status?.version;
+  List<FirmwareAsset> choices(List<FirmwareAsset> assets) =>
+      sensorChoices(assets, firmwareVariant, installedVersion);
 
   SensorStatus? status; // letzter STAT (bleibt bei Trennung als "zuletzt" stehen)
   String? sensorName; // im Sensor gespeicherter Name (NAME-Abfrage)
@@ -209,8 +221,8 @@ class SensorConnection extends DeviceConnection {
       fwAssets = fresh.where((asset) => asset.enabled).toList();
       // Nur Assets der eigenen Hardware-Variante bewerten - sonst meldet
       // die App einem V1-Sensor ein "Update", das es fuer ihn nicht gibt.
-      final match = assetsForVariant(fwAssets, status?.hwVariant);
-      if (match.isEmpty) return;
+      final match = choices(fwAssets);
+      if (match.isEmpty) return setUpdateInfo(null, false);
       final latest = match.first.version; // neueste zuerst
       final cur = status?.version;
       if (cur == null) return;
@@ -225,6 +237,7 @@ class SensorConnection extends DeviceConnection {
     // Bootloader meldet sich mit "BLV;x.y.z" (statt STAT).
     if (line.startsWith('BLV')) {
       final parts = line.split(';');
+      _bootVariant = int.tryParse(RegExp(r';HWV=(\d{4})[A-Z]?$').firstMatch(line)?[1] ?? '');
       bootloaderMode = true;
       bootloaderVersion = parts.length > 1 ? parts[1].trim() : null;
       notifyListeners();
@@ -233,6 +246,7 @@ class SensorConnection extends DeviceConnection {
     final st = SensorStatus.parse(line);
     if (st != null) {
       currentStatus = connected;
+      if (currentStatus && !pairingPaused) _awaitingStatus = false;
       status = st;
       bootloaderMode = false; // normale Firmware sendet STAT
       notifyListeners();

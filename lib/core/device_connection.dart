@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import 'debug_log.dart';
+import 'github_releases.dart';
 import 'proteus_link.dart';
 
 /// Zustand und BLE-Verbindung EINES Geräts im Mehrgeräte-Betrieb, egal
@@ -111,7 +112,10 @@ abstract class DeviceConnection extends ChangeNotifier {
 
   // Firmware-Update-Prüfung (vom Gerätetyp gesetzt, siehe setUpdateInfo).
   bool updateChecked = false;
-  bool updateAvailable = false;
+  bool _updateAvailable = false;
+  bool get updateAvailable => _updateAvailable &&
+      (latestVersion?.contains('-rc.') == true ? FirmwareChannels.preview : FirmwareChannels.stable);
+  set updateAvailable(bool value) => _updateAvailable = value;
   String? latestVersion;
 
   /// Der Anzeigename hat sich geaendert und gehoert dauerhaft gemerkt.

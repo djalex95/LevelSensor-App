@@ -1,4 +1,5 @@
 import '../../core/github_releases.dart';
+import '../../core/firmware_policy.dart';
 
 // GitHub liefert beide Varianten im selben Release und in beliebiger Reihenfolge.
 final _imageName = RegExp(
@@ -24,5 +25,13 @@ List<FirmwareAsset> dimmerFirmwareOptions(Iterable<FirmwareAsset> assets,
       debug.add(asset);
     }
   }
+  releases.sort(compareFirmwareAssets);
+  debug.sort(compareFirmwareAssets);
   return [...releases, ...debug];
+}
+
+List<FirmwareAsset> dimmerChoices(Iterable<FirmwareAsset> assets,
+    {required bool developer, required bool hw061, required String? current}) {
+  final matching = dimmerFirmwareOptions(assets, developer: developer, hw061: hw061);
+  return firmwareChoices(matching, hw061 ? '2001/0.6.1' : '2001/0.5', current);
 }

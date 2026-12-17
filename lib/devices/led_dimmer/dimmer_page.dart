@@ -1,10 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/device_registry.dart';
 import '../../ui/widgets/signal_bars.dart';
 import 'dimmer_connection.dart';
+
+import 'dimmer_trace_page.dart';
 import 'dimmer_protocol.dart';
 import 'dimmer_settings_page.dart';
 
@@ -73,6 +75,14 @@ class _DimmerPageState extends State<DimmerPage> {
       appBar: AppBar(
         title: Text(c.tileName, overflow: TextOverflow.ellipsis),
         actions: [
+          if (ready && !c.updateRunning && c.has(DimmerCap.trace))
+            IconButton(
+              tooltip: 'Messung',
+              icon: const Icon(Icons.show_chart),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => DimmerTracePage(conn: c)),
+              ),
+            ),
           if (c.connected) ...[
             SignalBars(lit: lit, color: signalColor(lit)),
             const SizedBox(width: 8),
@@ -80,21 +90,29 @@ class _DimmerPageState extends State<DimmerPage> {
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Einstellungen',
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
                 builder: (_) =>
-                    DimmerSettingsPage(conn: c, registry: widget.registry))),
+                    DimmerSettingsPage(conn: c, registry: widget.registry),
+              ),
+            ),
           ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
-          if (!c.connected) _hint(Icons.bluetooth_disabled,
-              c.connecting ? 'Verbinde…' : 'Getrennt – verbinde automatisch neu. Angezeigt wird der letzte bekannte Stand.'),
+          if (!c.connected)
+            _hint(
+              Icons.bluetooth_disabled,
+              c.connecting ? 'Verbinde…' : 'Getrennt – verbinde automatisch neu. Angezeigt wird der letzte bekannte Stand.',
+            ),
           if (c.bootloaderMode)
-            _hint(Icons.system_update_alt,
-                'Der Dimmer ist im Update-Modus (Bootloader ${c.bootloaderVersion ?? '?'}). '
-                'Das Update startest du in den Einstellungen (Zahnrad oben).'),
+            _hint(
+              Icons.system_update_alt,
+              'Der Dimmer ist im Update-Modus (Bootloader ${c.bootloaderVersion ?? '?'}). '
+              'Das Update startest du in den Einstellungen (Zahnrad oben).',
+            ),
           if (c.updateRunning)
             _hint(Icons.system_update, 'Firmware-Update läuft…'),
           _statusStrip(),
@@ -105,7 +123,9 @@ class _DimmerPageState extends State<DimmerPage> {
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.lightbulb_outline),
                   label: const Text('Alle aus'),
-                  onPressed: ready ? () => _all(false) : null,
+                  onPressed: ready && c.visibleChannels.isNotEmpty
+                      ? () => _all(false)
+                      : null,
                 ),
               ),
               const SizedBox(width: 12),
@@ -113,14 +133,26 @@ class _DimmerPageState extends State<DimmerPage> {
                 child: FilledButton.tonalIcon(
                   icon: const Icon(Icons.lightbulb),
                   label: const Text('Alle an'),
-                  onPressed: ready ? () => _all(true) : null,
+                  onPressed: ready && c.visibleChannels.isNotEmpty
+                      ? () => _all(true)
+                      : null,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          for (var ch = 0; ch < dimmerChannels; ch++)
-            _ChannelCard(conn: c, ch: ch, ready: ready, onMessage: _snack),
+          if (c.visibleChannels.isEmpty && c.channels.every((r) => r != null))
+            const Text(
+              'Alle Kanäle sind deaktiviert. Aktivierung in den Einstellungen.',
+            ),
+          for (final ch in c.visibleChannels)
+            _ChannelCard(
+              key: ValueKey(ch),
+              conn: c,
+              ch: ch,
+              ready: ready,
+              onMessage: _snack,
+            ),
         ],
       ),
     );
@@ -148,26 +180,35 @@ class _DimmerPageState extends State<DimmerPage> {
     final cs = Theme.of(context).colorScheme;
     final hint = Theme.of(context).hintColor;
     final parts = <String>[
-      if (s != null && formatVolts(s.vin1Mv) != null) 'VIN1 ${formatVolts(s.vin1Mv)}',
-      if (s != null && formatVolts(s.vin2Mv) != null) 'VIN2 ${formatVolts(s.vin2Mv)}',
+      if (s != null && formatVolts(s.vin1Mv) != null)
+        'VIN1 ${formatVolts(s.vin1Mv)}',
+      if (s != null && formatVolts(s.vin2Mv) != null)
+        'VIN2 ${formatVolts(s.vin2Mv)}',
       if (c.info != null) 'FW ${c.info!.appVersionText}',
     ];
     final warnings = <String>[
       if (s != null && s.has(DimmerDeviceStatus.flagFault)) 'Kanalfehler',
-      if (s != null && s.has(DimmerDeviceStatus.flagStorageError)) 'Speicherfehler',
+      if (s != null && s.has(DimmerDeviceStatus.flagStorageError))
+        'Speicherfehler',
       if (s != null && s.has(DimmerDeviceStatus.flagCanError)) 'CAN-Fehler',
-      if (s != null && s.has(DimmerDeviceStatus.flagBringupLock)) 'Bring-up-Sperre aktiv',
+      if (s != null && s.has(DimmerDeviceStatus.flagBringupLock))
+        'Bring-up-Sperre aktiv',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (parts.isNotEmpty)
-          Text(parts.join('  ·  '), style: TextStyle(color: hint, fontSize: 12)),
+          Text(
+            parts.join('  ·  '),
+            style: TextStyle(color: hint, fontSize: 12),
+          ),
         if (warnings.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text(warnings.join('  ·  '),
-                style: TextStyle(color: cs.error, fontSize: 12)),
+            child: Text(
+              warnings.join('  ·  '),
+              style: TextStyle(color: cs.error, fontSize: 12),
+            ),
           ),
       ],
     );
@@ -177,6 +218,7 @@ class _DimmerPageState extends State<DimmerPage> {
 /// Ein Kanal: Schalter, Helligkeit, Strom, Fehler/Freigabe.
 class _ChannelCard extends StatefulWidget {
   const _ChannelCard({
+    super.key,
     required this.conn,
     required this.ch,
     required this.ready,
@@ -227,8 +269,10 @@ class _ChannelCardState extends State<_ChannelCard> {
 
   void _report(DimmerResult r) {
     if (r.status == DimmerStatus.locked) {
-      widget.onMessage('${c.channelLabel(ch)}: Fehler gelöscht. '
-          'Zum Einschalten noch einmal tippen.');
+      widget.onMessage(
+        '${c.channelLabel(ch)}: Fehler gelöscht. '
+        'Zum Einschalten noch einmal tippen.',
+      );
     } else {
       widget.onMessage('${c.channelLabel(ch)}: ${r.text}');
     }
@@ -241,16 +285,20 @@ class _ChannelCardState extends State<_ChannelCard> {
 
   Future<void> _resetFault() async {
     final r = await c.resetFault(ch);
-    widget.onMessage(r.ok
-        ? '${c.channelLabel(ch)}: Fehler quittiert.'
-        : '${c.channelLabel(ch)}: ${r.text}');
+    widget.onMessage(
+      r.ok
+          ? '${c.channelLabel(ch)}: Fehler quittiert.'
+          : '${c.channelLabel(ch)}: ${r.text}',
+    );
   }
 
   Future<void> _unlock() async {
     final r = await c.unlock(ch);
-    widget.onMessage(r.ok
-        ? '${c.channelLabel(ch)} freigegeben (bis zum Neustart).'
-        : '${c.channelLabel(ch)}: ${r.text}');
+    widget.onMessage(
+      r.ok
+          ? '${c.channelLabel(ch)} freigegeben (bis zum Neustart).'
+          : '${c.channelLabel(ch)}: ${r.text}',
+    );
   }
 
   @override
@@ -300,18 +348,26 @@ class _ChannelCardState extends State<_ChannelCard> {
             children: [
               Row(
                 children: [
-                  Icon(on ? Icons.lightbulb : Icons.lightbulb_outline,
-                      color: on ? cs.primary : hint),
+                  Icon(
+                    on ? Icons.lightbulb : Icons.lightbulb_outline,
+                    color: on ? cs.primary : hint,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(c.channelLabel(ch),
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w600)),
-                        Text(state,
-                            style: TextStyle(fontSize: 12, color: hint)),
+                        Text(
+                          c.channelLabel(ch),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          state,
+                          style: TextStyle(fontSize: 12, color: hint),
+                        ),
                       ],
                     ),
                   ),
@@ -346,8 +402,10 @@ class _ChannelCardState extends State<_ChannelCard> {
               if (current != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 34, bottom: 2),
-                  child: Text(current,
-                      style: TextStyle(fontSize: 12, color: hint)),
+                  child: Text(
+                    current,
+                    style: TextStyle(fontSize: 12, color: hint),
+                  ),
                 ),
               if (fault)
                 Padding(
@@ -357,8 +415,10 @@ class _ChannelCardState extends State<_ChannelCard> {
                       Icon(Icons.error_outline, size: 18, color: cs.error),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(rec!.faultText,
-                            style: TextStyle(color: cs.error, fontSize: 13)),
+                        child: Text(
+                          rec!.faultText,
+                          style: TextStyle(color: cs.error, fontSize: 13),
+                        ),
                       ),
                       TextButton(
                         onPressed: ready ? _resetFault : null,
@@ -375,8 +435,10 @@ class _ChannelCardState extends State<_ChannelCard> {
                       Icon(Icons.lock_outline, size: 18, color: hint),
                       const SizedBox(width: 6),
                       const Expanded(
-                        child: Text('Ausgang gesperrt (Bring-up-Sperre)',
-                            style: TextStyle(fontSize: 13)),
+                        child: Text(
+                          'Ausgang gesperrt (Bring-up-Sperre)',
+                          style: TextStyle(fontSize: 13),
+                        ),
                       ),
                       TextButton(
                         onPressed: ready ? _unlock : null,

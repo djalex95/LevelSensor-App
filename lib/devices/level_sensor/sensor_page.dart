@@ -1,13 +1,16 @@
+import 'image_policy.dart';
+import 'restore.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/device_registry.dart';
 import '../../core/github_releases.dart';
+import '../../core/firmware_policy.dart';
 import '../../ui/firmware_channels.dart';
 import '../../ui/conn_log_dialog.dart';
 import '../../ui/dev_mode.dart';
@@ -73,8 +76,8 @@ class _SensorPageState extends State<SensorPage> {
     c.addListener(_onConn);
     // Bereits vorhandene Daten übernehmen (Seite kann jederzeit geöffnet
     // werden), dabei auf die Variante dieses Sensors filtern.
-    _fwAssets = assetsForVariant(SensorConnection.fwAssets, c.status?.hwVariant);
-    if (_fwAssets.isNotEmpty) _fwSel = _fwAssets.first;
+    DevMode.enabled.addListener(_onConn);
+    _refreshOptions();
     _seedFromConn();
   }
 
@@ -102,9 +105,15 @@ class _SensorPageState extends State<SensorPage> {
     _nameSeeded = true;
   }
 
+  void _refreshOptions() {
+    _fwAssets = c.choices(SensorConnection.fwAssets);
+    if (!_fwAssets.contains(_fwSel)) _fwSel = _fwAssets.firstOrNull;
+  }
+
   void _onConn() {
     if (!mounted) return;
     setState(() {
+      _refreshOptions();
       _seedFromConn();
       if (!c.connected) {
         _configInit = false; // nach Neuverbinden neu übernehmen
@@ -118,6 +127,7 @@ class _SensorPageState extends State<SensorPage> {
 
   @override
   void dispose() {
+    DevMode.enabled.removeListener(_onConn);
     c.removeListener(_onConn);
     _capCtrl.dispose();
     _instCtrl.dispose();
@@ -139,6 +149,7 @@ class _SensorPageState extends State<SensorPage> {
   // ---------------- Senden / Kommandos ----------------
 
   Future<void> _send(String cmd) async {
+    if (_restoring || _resetBusy || c.dfuRunning) return;
     try {
       await c.send(cmd);
     } catch (e) {
@@ -161,7 +172,7 @@ class _SensorPageState extends State<SensorPage> {
   }
 
   bool _resetBusy = false;
-  bool _canReset(SensorReset scope) => c.connected && c.currentStatus &&
+  bool _canReset(SensorReset scope) => !_restoring && c.connected && c.currentStatus &&
       !c.bootloaderMode && !c.dfuRunning && scope.allowed(c.status, DevMode.on);
 
   Future<void> _confirmReset(SensorReset scope) async {
@@ -207,7 +218,7 @@ class _SensorPageState extends State<SensorPage> {
         final removed = await c.preparePairing();
         if (!mounted) return;
         _snack(removed
-            ? 'Reset bestätigt. Danach mit der Werks-PIN koppeln.'
+            ? 'Reset gespeichert. BLE übernimmt die Werks-PIN. Bitte Neustart abwarten.'
             : 'Reset bestätigt. Alte Kopplung ggf. in den Bluetooth-Einstellungen entfernen. Wartezeit beachten.');
       } else {
         _snack('Tankdaten zurückgesetzt. Die Kopplung bleibt erhalten.');
@@ -384,7 +395,7 @@ class _SensorPageState extends State<SensorPage> {
           'Sichert Kalibrierung (100 % und Nullpunkt), Glättung, Tankform, '
           'Fluidtyp, Kapazität, Instanz und Name in eine Datei. Die '
           'NMEA2000-Adresse gehört bewusst nicht dazu – sie wird am Bus '
-          'ohnehin neu vergeben.',
+          'ohnehin neu vergeben. PIN und DAC-Werkskalibrierung sind nicht enthalten.',
           style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
         ),
         const SizedBox(height: 10),
@@ -418,20 +429,22 @@ class _SensorPageState extends State<SensorPage> {
 
   /// Alle Werte vom Sensor holen und als JSON-Datei ablegen.
   Future<void> _saveBackup() async {
+    final session = c.session;
     final st = c.status;
-    if (st == null) {
-      _snack('Noch keine Sensordaten empfangen.');
+    if (st == null || !c.currentStatus || !c.connected || c.dfuRunning || _restoring) {
+      _snack('Bitte aktuelle Sensordaten abwarten.');
       return;
     }
-
-    // Kennlinie sicherheitshalber neu anfordern, falls sie noch fehlt.
-    if (c.linCurve == null) {
-      try {
-        await c.send('LIN');
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-      } catch (_) {}
+    List<int>? curve;
+    try {
+      final line = await c.ble.exchange(() => c.send('LIN'),
+          (l) => l.startsWith('LIN;'), const Duration(seconds: 4));
+      curve = parseLin(line);
+    } catch (_) {}
+    if (session != c.session || curve == null || !mounted) {
+      _snack('Kennlinie nicht bestätigt. Keine Sicherung erstellt.');
+      return;
     }
-
     final cal = await c.requestCal();
     if (cal == null) {
       _snack('Der Sensor meldet keinen Kalibrierwert – '
@@ -441,9 +454,14 @@ class _SensorPageState extends State<SensorPage> {
 
     // Filterstärke (ab Firmware 1.3.0); ältere Firmware kennt FILT nicht.
     final filt =
-        c.supportsV13 ? (c.filtValue ?? await c.requestFilt()) : null;
+        c.supportsV13 ? await c.requestFilt() : null;
+    if (!mounted || !c.currentStatus || session != c.session || (c.supportsV13 && filt == null)) {
+      _snack('Daten unvollständig. Keine Sicherung erstellt.');
+      return;
+    }
 
     final backup = SensorBackup(
+      sourceId: c.id,
       created: DateTime.now(),
       sourceName: c.sensorName?.isNotEmpty == true
           ? c.sensorName
@@ -459,7 +477,7 @@ class _SensorPageState extends State<SensorPage> {
       capacity: st.capacity,
       instance: st.instance,
       name: c.sensorName,
-      curve: c.linCurve,
+      curve: curve,
     );
 
     // Eingerückt schreiben, damit die Datei von Hand lesbar und korrigierbar
@@ -509,13 +527,20 @@ class _SensorPageState extends State<SensorPage> {
 
     if (!mounted) return;
 
-    // Warnung, wenn die Sicherung von einem anderen Messprinzip stammt: ein
-    // Druck-Kalibrierwert ergibt auf einem Ultraschallsensor keinen Sinn.
+    if (!c.connected || !c.currentStatus || c.dfuRunning || _restoring) {
+      _snack('Bitte aktuelle Sensordaten abwarten.');
+      return;
+    }
+    if (utf8.encode(backup.name ?? '').length > 24) {
+      _snack('Name länger als 24 Byte. Sicherung bitte prüfen.');
+      return;
+    }
+    final session = c.session;
     final target = c.status?.hwVariant;
-    final mismatch = backup.hwVariant != null &&
-        target != null &&
-        backup.hwVariant != target;
-
+    final mismatch = backup.hwVariant == null || target == null || backup.hwVariant != target;
+    final allowCal = canRestoreCalibration(backup, c.id, target) &&
+        (backup.calOffset == null || c.supportsV13);
+    var includeCal = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
@@ -548,13 +573,16 @@ class _SensorPageState extends State<SensorPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                'Der übertragene Kalibrierwert ist am selben Tank ein sehr '
-                'guter Startwert. Bei hohem Genauigkeitsanspruch später einmal '
-                'bei vollem Tank nachkalibrieren.',
-                style: TextStyle(
-                    fontSize: 12, color: Theme.of(dctx).hintColor),
-              ),
+              if (backup.sourceId != c.id)
+                const Text('Andere oder unbekannte Gerätekennung. Name und Instanz bleiben erhalten.'),
+              if (allowCal)
+                StatefulBuilder(builder: (_, update) => CheckboxListTile(
+                  value: includeCal,
+                  onChanged: (v) => update(() => includeCal = v == true),
+                  title: const Text('Individuelle Kalibrierung übernehmen'),
+                ))
+              else
+                const Text('Kalibrierung bleibt erhalten. Nur mit passender Gerätekennung und Variante übertragbar.'),
             ],
           ),
         ),
@@ -568,9 +596,19 @@ class _SensorPageState extends State<SensorPage> {
         ],
       ),
     );
-    if (ok != true) return;
-
-    await _applyBackup(backup);
+    if (!mounted || ok != true || _restoring) return;
+    _restoring = true;
+    showDialog<void>(context: context, barrierDismissible: false,
+      builder: (_) => const PopScope(canPop: false, child: AlertDialog(
+        title: Text('Werte werden geprüft …'), content: LinearProgressIndicator())));
+    try {
+      await _applyBackup(backup, session, includeCal && allowCal);
+    } catch (e) {
+      if (mounted) _snack('$e');
+    } finally {
+      if (mounted) Navigator.pop(context);
+      _restoring = false;
+    }
   }
 
   /// Menschenlesbare Zusammenfassung dessen, was geschrieben wird.
@@ -588,8 +626,8 @@ class _SensorPageState extends State<SensorPage> {
       out.add('Fluidtyp: ${fluidNames[b.fluidType] ?? b.fluidType}');
     }
     if (b.capacity != null) out.add('Kapazität: ${b.capacity} L');
-    if (b.instance != null) out.add('Instanz: ${b.instance}');
-    if (b.name?.isNotEmpty == true) out.add('Name: ${b.name}');
+    if (b.sourceId == c.id && b.instance != null) out.add('Instanz: ${b.instance}');
+    if (b.sourceId == c.id && b.name?.isNotEmpty == true) out.add('Name: ${b.name}');
     return out;
   }
 
@@ -598,47 +636,46 @@ class _SensorPageState extends State<SensorPage> {
   /// Reihenfolge ist wichtig: Der Name kommt zuletzt, weil das BLE-Modul
   /// danach neu startet und die Verbindung trennt – alles davor muss also
   /// schon geschrieben sein.
-  Future<void> _applyBackup(SensorBackup b) async {
+  bool _restoring = false;
+  Future<void> _applyBackup(SensorBackup b, int session, bool calibration) async {
     final steps = <MapEntry<String, String>>[];
     if (b.curve != null) {
       steps.add(MapEntry('Tankform', buildLinCommand(b.curve!)));
     }
     if (b.fluidType != null) steps.add(MapEntry('Fluidtyp', 'FLUID ${b.fluidType}'));
     if (b.capacity != null) steps.add(MapEntry('Kapazität', 'CAP ${b.capacity}'));
-    if (b.instance != null) steps.add(MapEntry('Instanz', 'INST ${b.instance}'));
+    if (b.sourceId == c.id && b.instance != null) steps.add(MapEntry('Instanz', 'INST ${b.instance}'));
     if (b.filter != null) {
       steps.add(MapEntry('Glättung', 'FILT ${b.filter}'));
     }
-    if (b.calibrated && b.calValue != null) {
+    if (calibration && b.calibrated && b.calValue != null) {
       // Ab Firmware 1.3.0 nimmt CAL den Nullpunkt als zweiten Wert mit
       // (CAL max,offset). Ältere Firmware liest nur die Zahl bis zum Komma
       // und ignoriert den Rest - das Kommando ist also abwärtskompatibel.
       final ofs = b.calOffset != null ? ',${b.calOffset}' : '';
       steps.add(MapEntry('Kalibrierung', 'CAL ${b.calValue}$ofs'));
     }
-    if (b.name?.isNotEmpty == true) {
+    if (b.sourceId == c.id && b.name?.isNotEmpty == true) {
       steps.add(MapEntry('Name', 'NAME ${b.name}'));
     }
 
-    var done = 0;
-    for (final step in steps) {
-      try {
-        await c.send(step.value);
-        done++;
-        // Jeder Schreibzugriff löst einen Flash-Save aus; etwas Luft lassen,
-        // damit der Sensor nicht mit Kommandos überfahren wird.
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-      } catch (e) {
-        _snack('Abbruch bei „${step.key}": $e');
-        return;
-      }
-    }
+    if (steps.isEmpty) throw StateError('Keine übertragbaren Daten.');
+    final done = await restoreSteps(steps, (cmd, accepts) =>
+        c.ble.exchange(() => c.send(cmd), accepts, const Duration(seconds: 5)),
+        () => mounted && session == c.session && c.connected && c.currentStatus && !c.dfuRunning);
+    if (mounted) _snack('Vom Sensor bestätigt: ${done.join(", ")}.');
+  }
 
-    if (b.name?.isNotEmpty == true) {
-      _snack('$done Werte eingespielt. Das Modul startet zum Umbenennen neu.');
-    } else {
-      _snack('$done Werte eingespielt.');
-    }
+  Future<void> _confirmCalibrationDelete(String command, String field) async {
+    final session = c.session;
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('$field löschen?'),
+      content: const Text('Der Messwert muss danach neu kalibriert werden. Bei Bedarf zuerst unter Wartung eine Sicherung erstellen.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('Abbrechen')),
+        FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('Löschen')),
+      ]));
+    if (ok == true && mounted && c.connected && session == c.session && !c.dfuRunning && !_restoring) _send(command);
   }
 
   /// Kennlinie als CSV speichern (Spalten: Füllhöhe %, Volumen %).
@@ -789,6 +826,9 @@ class _SensorPageState extends State<SensorPage> {
               Text('Verbindung getrennt',
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 6),
+              if (c.awaitingPairingStatus)
+                const Text('Neustart noch nicht bestätigt. Bei abgelehnter PIN zuerst den BLE-Neustart abwarten. Keinen weiteren Werksreset auslösen.',
+                    textAlign: TextAlign.center),
               Text('Es wird automatisch neu verbunden, sobald der Sensor '
                   'erreichbar ist.',
                   textAlign: TextAlign.center, style: TextStyle(color: hint)),
@@ -1264,7 +1304,7 @@ class _SensorPageState extends State<SensorPage> {
             Expanded(
               child: OutlinedButton(
                 style: _resetButtonStyle(),
-                onPressed: () => _send('CALRESET'),
+                onPressed: () => _confirmCalibrationDelete('CALRESET','100-%-Wert'),
                 child: const Text('100%-Reset'),
               ),
             ),
@@ -1342,7 +1382,7 @@ class _SensorPageState extends State<SensorPage> {
             Expanded(
               child: OutlinedButton(
                 style: _resetButtonStyle(),
-                onPressed: v13 ? () => _send('CAL0RESET') : null,
+                onPressed: v13 ? () => _confirmCalibrationDelete('CAL0RESET','Nullpunkt') : null,
                 child: const Text('Null-Reset'),
               ),
             ),
@@ -1461,7 +1501,7 @@ class _SensorPageState extends State<SensorPage> {
       ),
     );
     if (ok != true) return;
-    if (!mounted || !c.currentStatus || !c.connected || c.dfuRunning || session != c.session) return;
+    if (!mounted || _restoring || !c.currentStatus || !c.connected || c.dfuRunning || session != c.session) return;
     try {
       final reply = await c.ble.exchange(
         () => c.send(sensorPinCommand(pin, c.status?.version)),
@@ -1772,7 +1812,9 @@ class _SensorPageState extends State<SensorPage> {
                 .map((e) => DropdownMenuItem(
                       value: e.value,
                       child: Text(
-                        e.key == 0
+                        isRollback(c.installedVersion, e.value.version)
+                            ? 'Rollback · ${e.value.label}'
+                            : e.key == 0
                             ? '${e.value.label}   ·   neueste'
                             : e.value.label,
                         style: e.value.preview ? const TextStyle(color: Colors.deepOrange) : null,
@@ -1836,10 +1878,10 @@ class _SensorPageState extends State<SensorPage> {
       _fwError = null;
     });
     try {
-      final assets = await SensorConnection.fwRepo.fetchBinAssets();
+      final assets = await SensorConnection.fwRepo.fetchBinAssets(refresh: true);
       if (!mounted) return;
       SensorConnection.fwAssets = assets; // roh, andere Seiten filtern selbst
-      final match = assetsForVariant(assets, c.status?.hwVariant);
+      final match = c.choices(assets);
       final current = c.status?.version;
       c.setUpdateInfo(match.firstOrNull?.version, current != null && match.isNotEmpty &&
           isNewerVersion(match.first.version, current));
@@ -1849,8 +1891,7 @@ class _SensorPageState extends State<SensorPage> {
         if (match.isEmpty) {
           _fwError = assets.isEmpty
               ? 'Keine Firmware im gewählten Kanal gefunden.'
-              : 'Kein Release für die Hardware-Variante dieses Sensors '
-                  '(${hwVariantLabel(c.status?.hwVariant, c.status?.hwSuffix)}).';
+              : 'Kein passendes Update oder freigegebener Rollback für dieses Gerät.';
         }
       });
     } catch (e) {
@@ -1867,7 +1908,7 @@ class _SensorPageState extends State<SensorPage> {
 
   /// Gewählte Firmware herunterladen und das Update starten.
   Future<void> _updateFromGithub(FirmwareAsset a) async {
-    if (c.device == null || !mounted || !await confirmFirmware(context, a) || !mounted) return;
+    if (!c.choices(SensorConnection.fwAssets).contains(a) || c.device == null || !mounted || !await confirmFirmware(context, a) || !mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -1882,6 +1923,7 @@ class _SensorPageState extends State<SensorPage> {
     Uint8List fw;
     try {
       fw = await GithubReleases.download(a.url);
+      a.verify(fw);
     } catch (e) {
       if (mounted) Navigator.pop(context);
       if (mounted) {
@@ -1897,7 +1939,7 @@ class _SensorPageState extends State<SensorPage> {
       _snack('Die heruntergeladene Testversion passt nicht zum Release.');
       return;
     }
-    await _runFirmwareUpdate(fw, a.assetName);
+    await _runFirmwareUpdate(fw, a.assetName, asset: a);
   }
 
   // Bildschirm während des OTA anlassen (Method-Channel zur MainActivity,
@@ -1919,51 +1961,30 @@ class _SensorPageState extends State<SensorPage> {
   }
 
   /// Gemeinsamer Update-Ablauf für lokale Datei und GitHub-Download.
-  Future<void> _runFirmwareUpdate(Uint8List fw, String name) async {
+  Future<void> _runFirmwareUpdate(Uint8List fw, String name, {FirmwareAsset? asset}) async {
     if (c.device == null) return;
 
     // Es darf nur EIN OTA-Update gleichzeitig laufen (Mehrsensor-Betrieb).
+    if (!DevMode.on && name.contains('-rc.')) {
+      _snack('Testversionen erfordern den Entwicklermodus.');
+      return;
+    }
     final activeDfu = widget.registry.dfuActive;
     if (activeDfu != null && activeDfu != c) {
       _snack('Es läuft bereits ein Firmware-Update auf einem anderen Sensor.');
       return;
     }
 
-    // Varianten-Vorprüfung: trägt der Dateiname eine hwv-Kennung und meldet
-    // der Sensor (STAT) eine andere Variante, gar nicht erst starten. Die
-    // maßgebliche Prüfung gegen das OTP macht DfuTransfer zusätzlich an der
-    // BLV-Antwort des Bootloaders - dieser Dialog hier ist die freundliche
-    // Version davon, solange die App-Firmware noch antwortet.
-    final assetHwv = hwvFromAssetName(name);
-    final sensorHwv = c.status?.hwVariant;
-    if (assetHwv != null && sensorHwv != null && assetHwv != sensorHwv) {
-      if (mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: const Text('Falsche Hardware-Variante'),
-            content: Text('$name\n\nDiese Datei ist für Variante '
-                '${hwVariantLabel(assetHwv)} bestimmt, der verbundene Sensor '
-                'ist ${hwVariantLabel(sensorHwv, c.status?.hwSuffix)}.'),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('OK')),
-            ],
-          ),
-        );
-      }
+    final token = c.session;
+    if (!c.connected || _restoring || c.dfuRunning || (!c.bootloaderMode && !c.currentStatus)) {
+      _snack('Bitte die aktuelle Gerätekennung abwarten.');
       return;
     }
-
-    // Plausibilitätsprüfung: falsche Dateien (z. B. die Bootloader-.bin oder
-    // eine beliebige Fremddatei) gar nicht erst übertragen – der Bootloader
-    // prüft nur die Transfer-CRC, nicht den Inhalt.
-    final imgErr = validateAppImage(fw) ??
-        (sensorUpdateKeepsPinFormat(c.status?.version, fw)
-            ? null
-            : 'Ziel-Firmware kennt den geschützten PIN-Datensatz nicht. '
-                'Bitte eine kompatible oder neuere LevelSense-Firmware wählen.');
+    final targetVersion = checkedSensorImage(fw, name, asset: asset,
+        recovery: c.bootloaderMode, variant: c.status?.hwVariant, current: c.status?.version);
+    final imgErr = validateAppImage(fw) ?? (targetVersion == null
+        ? 'Paket, Version oder Gerätekennung nicht bestätigt. Bitte ein passendes LevelSense-Release oder ein geprüftes lokales Image verwenden.'
+        : null);
     if (imgErr != null) {
       if (mounted) {
         await showDialog<void>(
@@ -2001,6 +2022,12 @@ class _SensorPageState extends State<SensorPage> {
     );
     if (confirm != true || !mounted) return;
 
+    if (token != c.session || !c.connected || widget.registry.dfuActive != null ||
+        _restoring || targetVersion == null || (!DevMode.on && name.contains('-rc.')) ||
+        (asset != null && !c.choices(SensorConnection.fwAssets).contains(asset))) {
+      _snack('Gerätestatus geändert. Bitte erneut prüfen.');
+      return;
+    }
     final status = ValueNotifier<String>('Start …');
     final progress = ValueNotifier<double>(0);
     final blVersion = ValueNotifier<String?>(null);
@@ -2067,16 +2094,28 @@ class _SensorPageState extends State<SensorPage> {
       c.kickReconnect();
     }
 
-    if (mounted) Navigator.pop(context); // Fortschrittsdialog schließen
+    var started = false;
+    if (error == null) {
+      status.value = 'Übertragen · Start wird geprüft …';
+      for (var i = 0; i < 80 && mounted; i++) {
+        if (c.connected && c.session != token && c.currentStatus &&
+            c.status?.version == targetVersion && c.status?.hwVariant == hwvFromAssetName(name)) {
+          started = true;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
+    if (mounted) Navigator.pop(context);
     if (mounted) {
       showDialog(
         context: context,
         builder: (_) => AlertDialog(
-          title:
-              Text(error == null ? 'Update erfolgreich' : 'Update fehlgeschlagen'),
+          title: Text(error != null ? 'Update fehlgeschlagen' :
+              started ? 'Start geprüft' : 'Übertragen · Start ausstehend'),
           content: Text(error == null
-              ? 'Die neue Firmware wurde übertragen. Der Sensor startet neu '
-                  'und wird automatisch wieder verbunden.'
+              ? (started ? 'Firmware $targetVersion läuft auf diesem Sensor.'
+                  : 'Bitte Verbindung und Zielversion $targetVersion prüfen.')
               : 'Fehler: $error\n\nVerbindung und Firmwarestand prüfen. '
                   'Bei weißem Blinken im Bootloader das Update erneut starten.'),
           actions: [

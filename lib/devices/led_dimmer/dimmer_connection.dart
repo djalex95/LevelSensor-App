@@ -29,7 +29,7 @@ class DimmerResult {
 /// Verbinden, Wiederverbinden, Log und RSSI erbt er von [DeviceConnection].
 class DimmerConnection extends DeviceConnection {
   DimmerConnection({required super.id, required super.name})
-      : super(link: DimmerLink()) {
+    : super(link: DimmerLink()) {
     dimmer.onTrace = addLog;
     _evtSub = dimmer.events.listen(_onEvent);
   }
@@ -42,8 +42,9 @@ class DimmerConnection extends DeviceConnection {
   DimmerLink get dimmer => link as DimmerLink;
 
   @override
-  String get tileName =>
-      (deviceName != null && deviceName!.isNotEmpty) ? deviceName! : displayName;
+  String get tileName => (deviceName != null && deviceName!.isNotEmpty)
+      ? deviceName!
+      : displayName;
 
   @override
   bool get nameFromDevice => deviceName != null && deviceName!.isNotEmpty;
@@ -155,11 +156,26 @@ class DimmerConnection extends DeviceConnection {
     return m.ok ? m.data : null;
   }
 
+  List<int> get visibleChannels => [
+    for (var i = 0; i < dimmerChannels; i++)
+      if (channels[i]?.enabled ?? configs[i]?.enabled ?? false) i,
+  ];
+
+  void _acceptChannel(ChannelRecord r) {
+    final ch = r.channel;
+    channels[ch] = r;
+    final cfg = configs[ch];
+    if (cfg != null &&
+        (cfg.enabled != r.enabled || cfg.lowLight != r.lowLight)) {
+      configs[ch] = cfg.copyWith(enabled: r.enabled, lowLight: r.lowLight);
+    }
+  }
+
   Future<void> refreshChannels() async {
     final d = await _get(DimmerOp.getChannels);
     if (d == null) return;
     for (final r in ChannelRecord.parseAll(d)) {
-      if (r.channel < dimmerChannels) channels[r.channel] = r;
+      if (r.channel < dimmerChannels) _acceptChannel(r);
     }
     notifyListeners();
   }
@@ -189,7 +205,7 @@ class DimmerConnection extends DeviceConnection {
     if (m.op == DimmerOp.evtChannel) {
       final r = ChannelRecord.parse(m.data);
       if (r != null && r.channel < dimmerChannels) {
-        channels[r.channel] = r;
+        _acceptChannel(r);
         notifyListeners();
       }
     } else if (m.op == DimmerOp.evtStatus) {
@@ -209,13 +225,19 @@ class DimmerConnection extends DeviceConnection {
       if (!FirmwareChannels.automatic || !connected) return;
       fwAssets = fresh.where((asset) => asset.enabled).toList();
       final cur = info?.appVersionText;
-      final stable = dimmerFirmwareOptions(fwAssets,
-          developer: false, hw061: has(DimmerCap.hw061));
+      final stable = dimmerChoices(
+        fwAssets,
+        current: cur,
+        developer: false,
+        hw061: has(DimmerCap.hw061),
+      );
       if (cur == null) return;
       if (stable.isEmpty) return setUpdateInfo(null, false);
       final latest = stable.first.version;
       setUpdateInfo(latest, isNewerVersion(latest, cur));
-    } catch (_) {/* offline, Repo privat o. ä. – still ignorieren */}
+    } catch (_) {
+      /* offline, Repo privat o. ä. – still ignorieren */
+    }
   }
 
   /// Grunddaten neu lesen (nach einem Update).
@@ -225,24 +247,31 @@ class DimmerConnection extends DeviceConnection {
 
   /// Spielt [image] per BLE ein. Während des Updates ruhen Auto-Reconnect
   /// und Live-Werte; der Updater verbindet nach ENTER und BOOT selbst neu.
-  Future<void> runUpdate(LdImage image, DeviceRegistry registry,
-      void Function(String status, double progress) onProgress) async {
+  Future<void> runUpdate(
+    LdImage image,
+    DeviceRegistry registry,
+    void Function(String status, double progress) onProgress,
+  ) async {
     if (image.isDebug && !DevMode.on) {
       throw DimmerUpdateError('Debug-Firmware erfordert den Entwicklermodus.');
     }
     final active = registry.dfuActive;
     if (active != null && active != this) {
       throw DimmerUpdateError(
-          'Es läuft bereits ein Firmware-Update auf einem anderen Gerät.');
+        'Es läuft bereits ein Firmware-Update auf einem anderen Gerät.',
+      );
     }
     if (!connected || device == null) {
       throw DimmerUpdateError('Nicht verbunden.');
     }
-    final up = DimmerUpdater(_BleUpdateTransport(this), image,
-        onProgress: (st, p) {
-      addLog('Update: $st');
-      onProgress(st, p);
-    });
+    final up = DimmerUpdater(
+      _BleUpdateTransport(this),
+      image,
+      onProgress: (st, p) {
+        addLog('Update: $st');
+        onProgress(st, p);
+      },
+    );
     _updater = up;
     dfuRunning = true;
     registry.dfuActive = this;
@@ -292,13 +321,20 @@ class DimmerConnection extends DeviceConnection {
 
   // -------------------------------------------------------------- Befehle
 
-  Future<DimmerResult> _cmd(int op, List<int> args,
-      {bool repeatable = true,
-      void Function(DimmerMessage m)? onReply}) async {
+  Future<DimmerResult> _cmd(
+    int op,
+    List<int> args, {
+    bool repeatable = true,
+    void Function(DimmerMessage m)? onReply,
+  }) async {
     try {
       final m = await dimmer.request(op, args, repeatable);
       onReply?.call(m);
-      if (!m.ok) addLog('Befehl 0x${op.toRadixString(16)}: ${DimmerStatus.text(m.status)}');
+      if (!m.ok) {
+        addLog(
+          'Befehl 0x${op.toRadixString(16)}: ${DimmerStatus.text(m.status)}',
+        );
+      }
       return DimmerResult(m.status);
     } catch (e) {
       return DimmerResult(-1, e);
@@ -308,15 +344,17 @@ class DimmerConnection extends DeviceConnection {
   void _takeChannel(DimmerMessage m) {
     final r = ChannelRecord.parse(m.data);
     if (r != null && r.channel < dimmerChannels) {
-      channels[r.channel] = r;
+      _acceptChannel(r);
       notifyListeners();
     }
   }
 
   /// Schalten/Dimmen. [level] 100..10000, 0 = beim Einschalten LAST.
   Future<DimmerResult> setChannel(int ch, bool on, [int level = 0]) => _cmd(
-      DimmerOp.setChannel, DimmerArgs.setChannel(ch, on, level),
-      onReply: _takeChannel);
+    DimmerOp.setChannel,
+    DimmerArgs.setChannel(ch, on, level),
+    onReply: _takeChannel,
+  );
 
   Future<DimmerResult> setAll(bool on, [int level = 0]) =>
       _cmd(DimmerOp.setAll, DimmerArgs.setAll(on, level));
@@ -333,18 +371,48 @@ class DimmerConnection extends DeviceConnection {
     return r;
   }
 
+  // Reread before writing: newer firmware mirrors the first change across
+  // all channels. Older versions require one write per differing channel.
+  Future<DimmerResult> setGlobalLowLight(int level) async {
+    try {
+      for (var ch = 0; ch < dimmerChannels; ch++) {
+        final data = await _get(DimmerOp.getConfig, DimmerArgs.channel(ch));
+        final cfg = data == null ? null : ChannelConfig.parse(data);
+        if (cfg == null || cfg.channel != ch) {
+          return DimmerResult(-1, 'Kanal ${ch + 1} nicht lesbar');
+        }
+        configs[ch] = cfg;
+        if (cfg.lowLight != level) {
+          final result = await setConfig(cfg.copyWith(lowLight: level));
+          if (!result.ok) return result;
+          if (configs[ch]?.lowLight != level) {
+            return const DimmerResult(-1, 'Low-Light nicht bestätigt');
+          }
+        }
+      }
+      return const DimmerResult(0);
+    } catch (e) {
+      return DimmerResult(-1, e);
+    } finally {
+      notifyListeners();
+    }
+  }
+
   Future<DimmerResult> setConfig(ChannelConfig cfg) async {
-    final r = await _cmd(DimmerOp.setConfig, cfg.encode(), onReply: (m) {
-      final c = ChannelConfig.parse(m.data);
-      if (c != null && c.channel < dimmerChannels) configs[c.channel] = c;
-    });
+    final r = await _cmd(
+      DimmerOp.setConfig,
+      cfg.encode(),
+      onReply: (m) {
+        final c = ChannelConfig.parse(m.data);
+        if (c != null && c.channel < dimmerChannels) configs[c.channel] = c;
+      },
+    );
     await refreshChannels().catchError((_) {});
     return r;
   }
 
   Future<DimmerResult> setChannelName(int ch, String name) async {
-    final r =
-        await _cmd(DimmerOp.setChName, DimmerArgs.channelName(ch, name));
+    final r = await _cmd(DimmerOp.setChName, DimmerArgs.channelName(ch, name));
     if (r.ok) {
       channelNames[ch] = name;
       notifyListeners();
@@ -368,9 +436,14 @@ class DimmerConnection extends DeviceConnection {
   }
 
   Future<DimmerResult> setN2k(
-      int address, int deviceInstance, int systemInstance) async {
-    final r = await _cmd(DimmerOp.setN2k,
-        DimmerArgs.setN2k(address, deviceInstance, systemInstance));
+    int address,
+    int deviceInstance,
+    int systemInstance,
+  ) async {
+    final r = await _cmd(
+      DimmerOp.setN2k,
+      DimmerArgs.setN2k(address, deviceInstance, systemInstance),
+    );
     // Der Address Claim braucht einen Moment; danach neu lesen.
     Future<void>.delayed(const Duration(seconds: 2), refreshN2k);
     return r;
@@ -411,8 +484,10 @@ class DimmerConnection extends DeviceConnection {
 
   /// Werksreset Stufe 1..3 (A..C). Der Dimmer startet danach neu.
   Future<DimmerResult> factoryReset(int level) => _cmd(
-      DimmerOp.factoryReset, DimmerArgs.factoryReset(level),
-      repeatable: false);
+    DimmerOp.factoryReset,
+    DimmerArgs.factoryReset(level),
+    repeatable: false,
+  );
 
   @override
   void dispose() {
@@ -435,9 +510,12 @@ class _BleUpdateTransport implements DimmerUpdateTransport {
   }
 
   @override
-  Future<DimmerMessage> request(int op, List<int> args,
-          {required bool repeatable, required Duration timeout}) =>
-      c.dimmer.request(op, args, repeatable, timeout);
+  Future<DimmerMessage> request(
+    int op,
+    List<int> args, {
+    required bool repeatable,
+    required Duration timeout,
+  }) => c.dimmer.request(op, args, repeatable, timeout);
 
   /// Nach dem Neustart des Dimmers (ENTER, BOOT): Das Modul startet neu
   /// und wirbt nach 1–2 s wieder. Bis zu 30 s lang neu verbinden.
@@ -461,7 +539,9 @@ class _BleUpdateTransport implements DimmerUpdateTransport {
       }
       await Future<void>.delayed(const Duration(seconds: 1));
     }
-    throw DimmerUpdateError('Der Dimmer ist nach dem Neustart nicht '
-        'zurückgekommen ($last).');
+    throw DimmerUpdateError(
+      'Der Dimmer ist nach dem Neustart nicht '
+      'zurückgekommen ($last).',
+    );
   }
 }

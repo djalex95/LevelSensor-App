@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:fuellstand_app/devices/led_dimmer/dimmer_protocol.dart';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,9 @@ void main() {
   group('Module', () {
     test('Dimmer liefert vier Kanäle, getrennt = offline ohne Schalten', () {
       final c = DimmerConnection(id: 'AA:BB', name: 'LED-Dimmer-1234');
+      for (var ch = 0; ch < 4; ch++) {
+        c.configs[ch] = ChannelConfig(channel: ch, flags: 1, lowLight: 500, tripMa: 3000);
+      }
       final mods = const LedDimmerType().camperModules(c);
       expect(mods.map((m) => m.key),
           ['AA:BB/ch1', 'AA:BB/ch2', 'AA:BB/ch3', 'AA:BB/ch4']);

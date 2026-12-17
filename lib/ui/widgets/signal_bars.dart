@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// RSSI -> Anzahl leuchtender Balken (0..5).
 int signalLit(int? rssi) {

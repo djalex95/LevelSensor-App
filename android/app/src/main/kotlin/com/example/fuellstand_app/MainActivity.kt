@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, screenChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "sdk" -> result.success(android.os.Build.VERSION.SDK_INT)
                     "keepOn" -> {
                         runOnUiThread {
                             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

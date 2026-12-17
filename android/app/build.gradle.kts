@@ -90,12 +90,7 @@ android {
 
     buildTypes {
         release {
-            // Mit echtem Release-Key signieren, sobald key.properties vorhanden ist;
-            // sonst Debug-Key (CI / lokale Schnellbuilds).
-            signingConfig = if (keystorePropertiesFile.exists())
-                signingConfigs.getByName("release")
-            else
-                signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -122,4 +117,12 @@ flutter {
 dependencies {
     // Für FileProvider (In-App-Update: heruntergeladene APK dem Installer geben)
     implementation("androidx.core:core-ktx:1.13.1")
+}
+
+tasks.configureEach {
+    if (name.startsWith("validateSigning") && name.endsWith("Release")) {
+        doFirst {
+            check(keystorePropertiesFile.isFile) { "Release benötigt android/key.properties" }
+        }
+    }
 }

@@ -83,14 +83,12 @@ class DeviceRegistry extends ChangeNotifier {
     return types.first;
   }
 
-  /// Gerätetyp zu einem Suchergebnis. Erkennt kein Typ das Gerät sicher,
-  /// gilt der Standardtyp - der Füllstandsensor wirbt mit dem Namen, den
-  /// ihm der Nutzer gegeben hat, und ist daran nicht zu erkennen.
-  DeviceType typeForScan(ScanResult r) {
+  /// Advertisements are hints only. Verify protocol before saving.
+  DeviceType? typeForScan(ScanResult r) {
     for (final t in types) {
       if (t.matchesScan(r)) return t;
     }
-    return types.first;
+    return null;
   }
 
   Future<void> load() async {
@@ -134,7 +132,9 @@ class DeviceRegistry extends ChangeNotifier {
     conn.onReconnectReady = () {
       if (_suspended || dfuActive != null || !devices.contains(conn) ||
           conn.connected || conn.connecting || conn.autoPending ||
-          conn.dfuRunning || !conn.retryDue) return;
+          conn.dfuRunning || !conn.retryDue) {
+        return;
+      }
       conn.connect().catchError((_) {});
     };
     conn.addListener(notifyListeners);
@@ -159,11 +159,9 @@ class DeviceRegistry extends ChangeNotifier {
     return conn;
   }
 
-  /// Reihenfolge auf der Startseite ändern (Indizes wie bei
-  /// ReorderableListView: [newIndex] zählt vor dem Entfernen).
+  /// onReorderItem liefert bereits den Index nach Entfernung.
   void reorder(int oldIndex, int newIndex) {
     if (oldIndex < 0 || oldIndex >= devices.length) return;
-    if (newIndex > oldIndex) newIndex--;
     newIndex = newIndex.clamp(0, devices.length - 1);
     if (newIndex == oldIndex) return;
     final d = devices.removeAt(oldIndex);

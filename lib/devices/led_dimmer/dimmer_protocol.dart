@@ -11,6 +11,7 @@ import 'dart:typed_data';
 /// Diese Datei ist reines Dart ohne BLE, damit sie sich mit den Beispielen
 /// aus der Doku testen lässt (test/dimmer_protocol_test.dart).
 class DimmerOp {
+  static const trace = 0x33;
   DimmerOp._();
   static const getInfo = 0x01;
   static const getStatus = 0x02;
@@ -81,6 +82,7 @@ class DimmerStatus {
 
 /// Fähigkeiten aus GET_INFO.
 class DimmerCap {
+  static const trace = 1 << 7;
   DimmerCap._();
   static const current = 1 << 0;
   static const bringupLock = 1 << 1;
