@@ -606,7 +606,8 @@ class _DashboardPageState extends State<DashboardPage>
 
     String stateText;
     Color stateColor;
-    if (c is SensorConnection && c.pairingPaused) {
+    final restarting = c is SensorConnection && c.pairingPaused;
+    if (restarting) {
       stateText = c.pairingHint;
       stateColor = cs.tertiary;
     } else if (c.connected) {
@@ -649,15 +650,22 @@ class _DashboardPageState extends State<DashboardPage>
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Opacity(
-            opacity: c.connected ? 1 : 0.55,
+            opacity: c.connected || restarting ? 1 : 0.55,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(type.icon,
-                        size: 20,
-                        color: c.connected ? cs.primary : hint),
+                    if (restarting)
+                      SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: stateColor),
+                      )
+                    else
+                      Icon(type.icon,
+                          size: 20,
+                          color: c.connected ? cs.primary : hint),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(

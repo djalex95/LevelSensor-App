@@ -118,6 +118,7 @@ abstract class DeviceConnection extends ChangeNotifier {
   /// Ohne das steht nach dem naechsten App-Start wieder der alte Name da:
   /// gespeichert wird die Geraeteliste nur von der Registry.
   void Function(DeviceConnection)? onNameChanged;
+  void Function()? onReconnectReady;
 
   StreamSubscription<bool>? _connSub;
   Timer? _rssiTimer;

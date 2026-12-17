@@ -17,12 +17,17 @@ class SensorConnection extends DeviceConnection {
   // The MCU acknowledges the flash commit before rebooting. The Proteus
   // then needs an idle radio for name, security mode, PIN and bond changes.
   Timer? _pinTimer;
-  int _pinSeconds = 0;
   bool _removingBond = false;
-  bool get pairingPaused => _pinSeconds > 0 || _removingBond;
-  String get pairingHint => _pinSeconds > 0
-      ? 'PIN-Einrichtung · noch $_pinSeconds s warten'
+  bool get pairingPaused => _pinTimer != null || _removingBond;
+  String get pairingHint => _pinTimer != null
+      ? 'BLE startet neu …'
       : 'Alte Kopplung wird entfernt …';
+
+  void _pairingStateChanged() {
+    if (_closed) return;
+    notifyListeners();
+    if (!pairingPaused && !_closed) onReconnectReady?.call();
+  }
 
   @override
   Future<void> connect({bool manual = false}) async {
@@ -34,12 +39,11 @@ class SensorConnection extends DeviceConnection {
   Future<bool> preparePairing() async {
     if (pairingPaused || _closed) return false;
     _removingBond = true;
-    _pinSeconds = 20;
-    _pinTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      _pinSeconds = (20 - timer.tick).clamp(0, 20);
-      if (_pinSeconds == 0) timer.cancel();
-      notifyListeners();
+    _pinTimer = Timer(const Duration(seconds: 5), () {
+      _pinTimer = null;
+      _pairingStateChanged();
     });
+    notifyListeners();
     try {
       // Cancel Android's persistent autoConnect first. Waiting only in
       // the registry cannot stop a pending OS connection request.
@@ -51,7 +55,7 @@ class SensorConnection extends DeviceConnection {
       return await ble.forgetBond();
     } finally {
       _removingBond = false;
-      if (!_closed) notifyListeners();
+      _pairingStateChanged();
     }
   }
 

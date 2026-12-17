@@ -129,6 +129,14 @@ class DeviceRegistry extends ChangeNotifier {
     conn.onNameChanged = (_) {
       save();
     };
+    // Resume immediately after a BLE restart instead of waiting up to
+    // five more seconds for the registry's periodic scan.
+    conn.onReconnectReady = () {
+      if (_suspended || dfuActive != null || !devices.contains(conn) ||
+          conn.connected || conn.connecting || conn.autoPending ||
+          conn.dfuRunning || !conn.retryDue) return;
+      conn.connect().catchError((_) {});
+    };
     conn.addListener(notifyListeners);
     devices.add(conn);
     return conn;

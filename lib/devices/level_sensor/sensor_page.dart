@@ -207,7 +207,7 @@ class _SensorPageState extends State<SensorPage> {
         final removed = await c.preparePairing();
         if (!mounted) return;
         _snack(removed
-            ? 'Reset bestätigt. Nach der Wartezeit mit der Werks-PIN koppeln.'
+            ? 'Reset bestätigt. Danach mit der Werks-PIN koppeln.'
             : 'Reset bestätigt. Alte Kopplung ggf. in den Bluetooth-Einstellungen entfernen. Wartezeit beachten.');
       } else {
         _snack('Tankdaten zurückgesetzt. Die Kopplung bleibt erhalten.');
@@ -774,7 +774,7 @@ class _SensorPageState extends State<SensorPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (c.pairingPaused) ...[
-              const Icon(Icons.hourglass_top, size: 40),
+              const CircularProgressIndicator(),
               const SizedBox(height: 12),
               Text(c.pairingHint, textAlign: TextAlign.center),
               const Text('Die App verbindet sich anschließend automatisch.',
@@ -1481,7 +1481,7 @@ class _SensorPageState extends State<SensorPage> {
     final gone = await c.preparePairing();
     if (!mounted) return;
     _snack(gone
-        ? 'PIN gespeichert. Nach der Wartezeit mit der neuen PIN koppeln.'
+        ? 'PIN gespeichert. Danach mit der neuen PIN koppeln.'
         : 'PIN gespeichert. Alte Kopplung ggf. in den Bluetooth-Einstellungen entfernen. Wartezeit beachten.');
   }
 
