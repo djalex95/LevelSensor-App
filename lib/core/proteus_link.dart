@@ -112,6 +112,16 @@ class ProteusLink {
   /// Abonnieren sofort den aktuellen Stand - ohne diese Bremse stuenden im
   /// Protokoll vor jedem Verbindungsversuch zwei sinnlose Trennungen.
   bool _wasConnected = false;
+  int _attempt = 0;
+  int _epoch = 0;
+  bool _disposed = false;
+  bool _settingUp = false;
+
+  void _check(int attempt, [int? epoch]) {
+    if (_disposed || attempt != _attempt || (epoch != null && epoch != _epoch)) {
+      throw StateError('BLE-Verbindungsversuch abgelöst');
+    }
+  }
 
   /// Verbindet mit [device]. Ab Firmware 2.0.0 ist die Schnittstelle mit
   /// Static-Passkey-Pairing gesichert: Android zeigt beim Aktivieren der
@@ -126,6 +136,8 @@ class ProteusLink {
   /// [autoConnect] = false (Standard): direkter Versuch mit Timeout.
   Future<void> connect(BluetoothDevice device,
       {bool autoConnect = false}) async {
+    final attempt = ++_attempt;
+    _check(attempt);
     _device = device;
     _autoMode = autoConnect;
     _linkSeenThisAttempt = false;
@@ -133,11 +145,13 @@ class ProteusLink {
         '(autoConnect: $autoConnect)');
 
     /* evtl. alte Subscriptions lösen (z. B. beim Neuverbinden im DFU) */
-    await _stateSub?.cancel();
-    await _notifySub?.cancel();
-    await _bondSub?.cancel();
+    _cleanup();
+    final oldState = _stateSub;
+    final oldBond = _bondSub;
     _bondSub = null;
-    onReset();
+    await oldState?.cancel();
+    await oldBond?.cancel();
+    _check(attempt);
 
     if (Platform.isAndroid) {
       _bondSub = device.bondState.listen(
@@ -146,23 +160,29 @@ class ProteusLink {
     }
 
     _stateSub = device.connectionState.listen((state) async {
+      if (_disposed || attempt != _attempt) return;
       if (state == BluetoothConnectionState.connected) {
         _wasConnected = true;
         _linkSeenThisAttempt = true;
         // Beim OS-autoConnect steht die Verbindung asynchron -> hier einrichten.
-        if (_autoMode && !isConnected) {
+        if (_autoMode && !isConnected && !_settingUp) {
+          _settingUp = true;
+          final epoch = _epoch;
           try {
-            await _setup(device);
+            await _setup(device,attempt);
+            _check(attempt,epoch);
             _clearStaleSuspicion();
             DebugLog.add('Verbunden und eingerichtet (autoConnect)');
             _connectedController.add(true);
           } catch (e) {
+            if (_disposed || attempt != _attempt || epoch != _epoch) return;
             DebugLog.add('Einrichtung nach autoConnect fehlgeschlagen: $e');
             /* Einrichtung fehlgeschlagen - zweiter Anlauf (Pairing abwarten
              * bzw. alten Systembond löschen). Klappt auch der nicht, verbindet
              * das OS gleich von selbst erneut. */
             try {
-              if (await _recover(device)) {
+              if (await _recover(device,attempt,epoch)) {
+                _check(attempt,epoch);
                 _clearStaleSuspicion();
                 DebugLog.add('Zweiter Anlauf erfolgreich (autoConnect)');
                 _connectedController.add(true);
@@ -170,6 +190,8 @@ class ProteusLink {
                 await _noteFailedAttempt(device);
               }
             } catch (_) {}
+          } finally {
+            if (epoch == _epoch) _settingUp = false;
           }
         }
       } else if (state == BluetoothConnectionState.disconnected) {
@@ -189,6 +211,7 @@ class ProteusLink {
 
     if (autoConnect) {
       await device.connect(autoConnect: true, mtu: null);
+      _check(attempt);
       return; // Einrichtung folgt im State-Listener, sobald verbunden
     }
 
@@ -200,8 +223,9 @@ class ProteusLink {
       /* 6 s statt 15: ein Sensor, der da ist und wirbt, verbindet in ein bis
        * drei Sekunden. Alles darueber ist reine Blockade des Initiators. */
       await device.connect(timeout: const Duration(seconds: 6), mtu: null);
-      await _setup(device);
+      await _setup(device,attempt);
     } catch (e) {
+      _check(attempt);
       DebugLog.add('Verbindungsaufbau fehlgeschlagen: $e');
       if (!_linkSeenThisAttempt) {
         /* Es stand nie eine Funkverbindung: der Sensor ist nicht da. Ein
@@ -209,13 +233,16 @@ class ProteusLink {
          * weitere Sekunden am belegten Initiator. */
         rethrow;
       }
-      if (!await _recover(device)) {
+      if (!await _recover(device,attempt,null)) {
+        _check(attempt);
         await _noteFailedAttempt(device);
         rethrow;
       }
       DebugLog.add('Zweiter Anlauf erfolgreich');
     }
     _clearStaleSuspicion();
+    _check(attempt);
+    if (!isConnected) throw StateError('BLE-Verbindung getrennt');
     DebugLog.add('Verbunden und eingerichtet');
     _connectedController.add(true);
   }
@@ -229,8 +256,10 @@ class ProteusLink {
   /// er hier trotzdem nicht: das entscheidet der Nutzer, siehe
   /// [staleBondStreak].
   /// true = Sensor ist eingerichtet und benutzbar.
-  Future<bool> _recover(BluetoothDevice device) async {
-    return await _awaitBonded(device) && await _reconnectAndSetup(device);
+  Future<bool> _recover(BluetoothDevice device,int attempt,int? epoch) async {
+    if (!await _awaitBonded(device)) return false;
+    _check(attempt,epoch);
+    return _reconnectAndSetup(device,attempt);
   }
 
   /// Ein geglueckter Anlauf raeumt den Verdacht restlos ab.
@@ -260,7 +289,7 @@ class ProteusLink {
 
   /// Verbindet bei Bedarf neu und richtet die Charakteristiken ein.
   /// Wirft nicht – false heißt nur "hat wieder nicht geklappt".
-  Future<bool> _reconnectAndSetup(BluetoothDevice device) async {
+  Future<bool> _reconnectAndSetup(BluetoothDevice device,int attempt) async {
     try {
       if (!device.isConnected) {
         if (_autoMode) {
@@ -269,7 +298,7 @@ class ProteusLink {
         await device.connect(
             timeout: const Duration(seconds: 10), mtu: null);
       }
-      await _setup(device);
+      await _setup(device,attempt);
       return true;
     } catch (_) {
       return false;
@@ -362,31 +391,39 @@ class ProteusLink {
   }
 
   /// Große MTU anfordern, Charakteristiken suchen, Notifications aktivieren.
-  Future<void> _setup(BluetoothDevice device) async {
+  Future<void> _setup(BluetoothDevice device,int attempt) async {
+    final epoch = _epoch;
+    void check() {
+      _check(attempt,epoch);
+      if (!device.isConnected) throw StateError('BLE-Verbindung getrennt');
+    }
+    check();
     try {
-      await device.requestMtu(profile.mtu); // längere Kommandos; iOS: No-op
-    } catch (_) {}
-
-    _rx = null;
-    _tx = null;
-    final services = await device.discoverServices(timeout: 30);
-    for (final s in services) {
-      if (s.uuid == profile.serviceUuid) {
-        for (final c in s.characteristics) {
-          if (c.uuid == profile.rxUuid) _rx = c;
-          if (c.uuid == profile.txUuid) _tx = c;
-        }
+      await device.requestMtu(profile.mtu);
+    } catch (_) { /* Use negotiated MTU. */ }
+    check();
+    final services = await device.discoverServices(timeout:30);
+    check();
+    BluetoothCharacteristic? rx,tx;
+    for (final service in services) {
+      if (service.uuid != profile.serviceUuid) continue;
+      for (final c in service.characteristics) {
+        if (c.uuid == profile.rxUuid) rx=c;
+        if (c.uuid == profile.txUuid) tx=c;
       }
     }
-
-    if (_rx == null || _tx == null) {
+    if (rx == null || tx == null) {
       await device.disconnect();
       throw Exception('Proteus-Service oder Charakteristiken nicht gefunden');
     }
-
-    await _notifySub?.cancel();
-    await _tx!.setNotifyValue(true, timeout: 60);
-    _notifySub = _tx!.onValueReceived.listen(_onData);
+    // Only expose a writable link once notifications are actually enabled.
+    await tx.setNotifyValue(true,timeout:60);
+    check();
+    _notifySub = tx.onValueReceived.listen((bytes) {
+      if (!_disposed && epoch == _epoch && attempt == _attempt) _onData(bytes);
+    });
+    _rx=rx;
+    _tx=tx;
   }
 
   void _onData(List<int> data) {
@@ -418,11 +455,15 @@ class ProteusLink {
 
   Future<void> disconnect() async {
     _autoMode = false; // laufenden OS-autoConnect-Auftrag beenden
-    await _device?.disconnect();
+    ++_attempt;
     _cleanup();
+    if (!_disposed) _connectedController.add(false);
+    await _device?.disconnect();
   }
 
   void _cleanup() {
+    _epoch++;
+    _settingUp=false;
     _notifySub?.cancel();
     _notifySub = null;
     _rx = null;
@@ -431,6 +472,8 @@ class ProteusLink {
   }
 
   void dispose() {
+    _disposed=true;
+    ++_attempt;
     _stateSub?.cancel();
     _notifySub?.cancel();
     _bondSub?.cancel();

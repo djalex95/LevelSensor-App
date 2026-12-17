@@ -44,6 +44,8 @@ abstract class DeviceConnection extends ChangeNotifier {
 
   bool connected = false;
   bool connecting = false;
+  bool _disposed = false;
+  int _generation = 0;
 
   /// Frühestens dann wieder automatisch verbinden (kurzer Backoff nach einem
   /// fehlgeschlagenen Versuch, damit nicht im Sekundentakt neu verbunden wird).
@@ -127,18 +129,21 @@ abstract class DeviceConnection extends ChangeNotifier {
   /// erfolgreichen Verbindung nutzen die folgenden Wiederverbindungen den
   /// OS-autoConnect – das verbindet nach einem Abriss deutlich schneller.
   Future<void> connect({bool manual = false}) async {
-    if (connected || connecting || dfuRunning) return;
+    if (_disposed || connected || connecting || dfuRunning) return;
+    final generation = ++_generation;
     connecting = true;
     notifyListeners();
     try {
       final d = device ??= BluetoothDevice.fromId(id);
       final auto = !manual && Platform.isAndroid && (_proven || preferAuto);
       await link.connect(d, autoConnect: auto);
+      if (generation != _generation) return;
       autoPending = auto;
       if (auto) _autoSince = DateTime.now();
       _retryAfter = null;
       _failStreak = 0;
     } catch (e) {
+      if (generation != _generation) return;
       DebugLog.add('Geraet $id: Verbindungsversuch gescheitert: $e');
       final idx =
           _failStreak < _backoffSec.length ? _failStreak : _backoffSec.length - 1;
@@ -149,11 +154,12 @@ abstract class DeviceConnection extends ChangeNotifier {
       rethrow;
     } finally {
       connecting = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> disconnect() {
+    _generation++;
     autoPending = false;
     _autoSince = null;
     return link.disconnect();
@@ -165,8 +171,9 @@ abstract class DeviceConnection extends ChangeNotifier {
   void kickReconnect() {
     autoPending = false;
     _autoSince = null;
+    final generation = ++_generation;
     link.disconnect().catchError((_) {}).whenComplete(() {
-      connect().catchError((_) {});
+      if (generation == _generation) connect().catchError((_) {});
     });
   }
 
@@ -204,6 +211,7 @@ abstract class DeviceConnection extends ChangeNotifier {
 
   /// Nach der Prüfung auf neue Firmware aufgerufen.
   void setUpdateInfo(String? latest, bool available) {
+    if (_disposed) return;
     latestVersion = latest;
     updateAvailable = available;
     notifyListeners();
@@ -258,7 +266,10 @@ abstract class DeviceConnection extends ChangeNotifier {
     final d = device;
     if (d == null || !connected || dfuRunning) return;
     try {
-      rssi = await d.readRssi();
+      final generation = _generation;
+      final value = await d.readRssi();
+      if (_disposed || generation != _generation || !connected || dfuRunning) return;
+      rssi = value;
       notifyListeners();
     } catch (_) {/* Verbindung evtl. instabil – ignorieren */}
   }
@@ -266,6 +277,8 @@ abstract class DeviceConnection extends ChangeNotifier {
   @override
   void dispose() {
     _rssiTimer?.cancel();
+    _disposed = true;
+    _generation++;
     _connSub?.cancel();
     link.dispose();
     super.dispose();

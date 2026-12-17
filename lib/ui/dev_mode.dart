@@ -13,9 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// unten auf der Startseite - derselbe Griff wie bei Android. Der Zustand
 /// bleibt erhalten und laesst sich im Wartungsbildschirm wieder abschalten.
 ///
-/// Bewusst KEINE Sperre fuer gefaehrliche Funktionen: Werksreset und
-/// PIN-Wechsel bleiben sichtbar, die gehoeren zum normalen Betrieb. Hier
-/// geht es nur darum, die Oberflaeche aufzuraeumen.
+/// Der vollständige LevelSense-Reset ist nur hier sichtbar. Das ist
+/// ein Schutz vor Fehlbedienung, keine Authentifizierung am Gerät.
 class DevMode {
   DevMode._();
 

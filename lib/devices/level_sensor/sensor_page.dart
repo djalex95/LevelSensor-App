@@ -79,7 +79,7 @@ class _SensorPageState extends State<SensorPage> {
   }
 
   void _seedFromConn() {
-    final s = c.status;
+    final s = c.currentStatus ? c.status : null;
     if (s != null && !_configInit) {
       _fluidSel = fluidNames.containsKey(s.fluidType) ? s.fluidType! : 1;
       _capCtrl.text = (s.capacity ?? 0).toString();
@@ -108,6 +108,7 @@ class _SensorPageState extends State<SensorPage> {
       _seedFromConn();
       if (!c.connected) {
         _configInit = false; // nach Neuverbinden neu übernehmen
+        _filtTouched = false;
         // Bei Trennung zurück zur Live-Ansicht (nicht während eines OTA,
         // dort verwaltet der DFU-Transfer die Verbindung selbst).
         if (_showSettings && !c.dfuRunning) _showSettings = false;
@@ -159,75 +160,60 @@ class _SensorPageState extends State<SensorPage> {
         'automatisch wiederhergestellt.');
   }
 
-  /// Sicherheitsabfrage vor dem Werksreset (wie im PC-Tool).
-  Future<void> _confirmFactoryReset() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Kommunikation zurücksetzen?'),
-        content: const Text(
-            'Kalibrierung, Nullpunkt, DAC, Tankdaten und Glättung bleiben erhalten. '
-            'Name, Instanz und NMEA2000-Adresse werden zurückgesetzt. '
-            'Die persönliche PIN und Kopplungen werden entfernt. '
-            'Danach gilt die Werks-PIN vom Etikett oder bei Altgeräten 123123. '
-            'Der Sensor startet danach neu und die Verbindung trennt sich – '
-            'alle Geräte müssen sich neu koppeln.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Abbrechen')),
-          FilledButton(
-            style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Zurücksetzen'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await _factoryReset();
-  }
+  bool _resetBusy = false;
+  bool _canReset(SensorReset scope) => c.connected && c.currentStatus &&
+      !c.bootloaderMode && !c.dfuRunning && scope.allowed(c.status, DevMode.on);
 
-  /// Sendet RESETCOMM und wartet auf die Bestätigung (`OK FACTORYRESET`).
-  Future<void> _factoryReset() async {
-    final completer = Completer<bool>();
-    final sub = c.ble.lines.listen((line) {
-      final ack = parseFactoryResetAck(line);
-      if (ack != null && !completer.isCompleted) completer.complete(ack);
-    });
-    c.addLog('> RESETCOMM');
+  Future<void> _confirmReset(SensorReset scope) async {
+    if (_resetBusy || !_canReset(scope)) return;
+    final session = c.session;
+    setState(() => _resetBusy = true);
     try {
-      await c.ble.send('RESETCOMM');
-    } catch (e) {
-      await sub.cancel();
-      _snack('Sendefehler: $e');
-      return;
-    }
-    bool? ok;
-    try {
-      ok = await completer.future.timeout(const Duration(seconds: 5));
-    } on TimeoutException {
-      ok = null;
-    }
-    await sub.cancel();
-    if (!mounted) return;
-    if (ok == true) {
-      // Der gespeicherte Name ist jetzt weg; der Sensor advertised nach dem
-      // Neustart wieder als "LevelSense-<UID>". Alten Namen verwerfen und
-      // per kurzem Scan den frischen Bluetooth-Namen übernehmen (Androids
-      // Namens-Cache liefert sonst noch den alten).
-      c.sensorName = null;
-      widget.registry.refreshNamesFromScan();
-      /* Der Werksreset aktiviert die Werks-PIN und löscht die
-       * Bonds im Modul – die Kopplung auf diesem Handy ist damit wertlos. */
-      await c.ble.forgetBond();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('${scope.title}?'),
+          scrollable: true,
+          content: Text('$_title\n\n${scope.description}\n\n'
+              'DAC-Werkskalibrierung, OTP und Werks-PIN bleiben erhalten. '
+              'Der Sensor startet neu.'
+              '${scope.removesBond ? " Danach mit der Werks-PIN vom Etikett oder bei Altgeräten mit 123123 neu koppeln." : ""}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('Abbrechen')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx,true),
+              child: Text(scope == SensorReset.full ? 'Kalibrierwerte löschen' : 'Zurücksetzen'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || ok != true) return;
+      if (session != c.session || !_canReset(scope)) {
+        _snack('Verbindung oder Berechtigung geändert. Bitte erneut prüfen.');
+        return;
+      }
+      final result = await c.ble.exchange(
+        () => c.send(scope.command),
+        (line) => scope.ack(line) != null,
+        const Duration(seconds: 5),
+      );
+      if (scope.ack(result) != true) {
+        _snack('Sensor meldet einen Fehler. Kopplung bleibt erhalten.');
+        return;
+      }
+      if (scope.removesBond) {
+        c.sensorName = null;
+        await c.ble.forgetBond();
+        if (mounted) widget.registry.refreshNamesFromScan();
+      }
       if (!mounted) return;
-      _snack('Werksreset ausgeführt – der Sensor startet neu.');
-      Navigator.of(context).popUntil((r) => r.isFirst); // zum Dashboard
-    } else if (ok == false) {
-      _snack('Werksreset fehlgeschlagen (Sensor meldet Fehler).');
-    } else {
-      _snack('Keine Bestätigung erhalten – Verbindung prüfen.');
+      _snack('Reset bestätigt. Der Sensor startet neu.');
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (_) {
+      _snack('Reset nicht bestätigt. Sensorzustand vor einem neuen Versuch prüfen.');
+    } finally {
+      if (mounted) setState(() => _resetBusy = false);
     }
   }
 
@@ -882,7 +868,7 @@ class _SensorPageState extends State<SensorPage> {
             ),
             _section(
               icon: Icons.restart_alt,
-              title: 'Werksreset',
+              title: 'Zurücksetzen',
               child: _resetBody(),
             ),
             if (DevMode.on) ...[
@@ -1441,6 +1427,7 @@ class _SensorPageState extends State<SensorPage> {
       _snack('Die PIN muss aus genau 6 Ziffern bestehen.');
       return;
     }
+    final session = c.session;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1464,14 +1451,14 @@ class _SensorPageState extends State<SensorPage> {
       ),
     );
     if (ok != true) return;
-    final ack = Completer<bool>();
-    final sub = c.ble.lines.listen((line) {
-      final result = parseSensorPinAck(line);
-      if (result != null && !ack.isCompleted) ack.complete(result);
-    });
+    if (!mounted || !c.currentStatus || !c.connected || c.dfuRunning || session != c.session) return;
     try {
-      await c.send(sensorPinCommand(pin, c.status?.version));
-      final accepted = await ack.future.timeout(const Duration(seconds: 5));
+      final reply = await c.ble.exchange(
+        () => c.send(sensorPinCommand(pin, c.status?.version)),
+        (line) => parseSensorPinAck(line) != null,
+        const Duration(seconds: 5),
+      );
+      final accepted = parseSensorPinAck(reply) == true;
       if (!accepted) {
         _snack('PIN abgelehnt. Geräteschlüssel und Speicher prüfen. Kopplung bleibt erhalten.');
         return;
@@ -1479,8 +1466,6 @@ class _SensorPageState extends State<SensorPage> {
     } catch (_) {
       _snack('PIN-Änderung nicht bestätigt. Kopplung prüfen.');
       return;
-    } finally {
-      await sub.cancel();
     }
     if (!mounted) return;
     _pinCtrl.clear();
@@ -1817,34 +1802,29 @@ class _SensorPageState extends State<SensorPage> {
     );
   }
 
-  /// Werksreset - im Zahnrad-Menü.
-  Widget _resetBody() {
-    final cs = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          supportsSensorCommunicationReset(c.status?.version)
-              ? 'Kalibrierung und Tankdaten bleiben erhalten. Danach gilt die Werks-PIN.'
-              : 'Gesperrt. Ältere Firmware würde die Kalibrierung löschen. '
-                  'Kommunikationsreset ab Sensor-Firmware 2.3.0.',
-          style: const TextStyle(color: Colors.grey, fontSize: 13),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.restart_alt, size: 18),
-          label: const Text('Kommunikation zurücksetzen…'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: cs.error,
-            side: BorderSide(color: cs.error),
+  Widget _resetBody() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text('DAC-Werkskalibrierung, OTP und Werks-PIN bleiben immer erhalten.'),
+      if (!c.currentStatus)
+        const Text('Warte auf den aktuellen Sensorstatus …')
+      else if (c.status?.resetScopes != true)
+        const Text('Die erweiterten Reset-Funktionen benötigen Firmware 2.3.1-rc.2 mit RST-Unterstützung.'),
+      for (final scope in SensorReset.values)
+        if (scope != SensorReset.full || DevMode.on) ...[
+          const Divider(height: 24),
+          if (scope == SensorReset.full)
+            const Text('Nur im Entwicklermodus', style: TextStyle(fontWeight: FontWeight.bold)),
+          Text(scope.description),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            onPressed: _resetBusy || !_canReset(scope) ? null : () => _confirmReset(scope),
+            child: Text('${scope.title} …'),
           ),
-          onPressed: supportsSensorCommunicationReset(c.status?.version)
-              ? _confirmFactoryReset
-              : null,
-        ),
-      ],
-    );
-  }
+        ],
+    ],
+  );
 
   /// Verfügbare Firmware-Versionen aus den GitHub-Releases laden.
   Future<void> _loadGithubFirmware() async {
@@ -2094,8 +2074,8 @@ class _SensorPageState extends State<SensorPage> {
           content: Text(error == null
               ? 'Die neue Firmware wurde übertragen. Der Sensor startet neu '
                   'und wird automatisch wieder verbunden.'
-              : 'Fehler: $error\n\nDer Sensor bleibt im Bootloader (weißes '
-                  'Blinken); das Update kann erneut gestartet werden.'),
+              : 'Fehler: $error\n\nVerbindung und Firmwarestand prüfen. '
+                  'Bei weißem Blinken im Bootloader das Update erneut starten.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context), child: const Text('OK')),
@@ -2219,6 +2199,14 @@ class _SensorPageState extends State<SensorPage> {
     final cmd = _consoleCtrl.text.trim();
     if (cmd.isEmpty) return;
     _consoleCtrl.clear();
+    for (final scope in SensorReset.values) {
+      final verb = cmd.toUpperCase().split(' ').first;
+      if (scope.command.split(' ').first == verb ||
+          (verb == 'FACTORYRESET' && scope == SensorReset.communication)) {
+        await _confirmReset(scope);
+        return;
+      }
+    }
     await _send(cmd);
   }
 }

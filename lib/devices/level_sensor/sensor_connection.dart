@@ -48,6 +48,9 @@ class SensorConnection extends DeviceConnection {
   BondsInfo? bondsInfo; // Antwort der BONDS-Diagnose (Sicherheits-Sektion)
   bool bondsUnsupported = false; // Modul-FW kennt CMD_GETBONDS nicht (1.0.0)
   String? moduleFw; // Firmware des Funkmoduls (MODFW-Zeile der BONDS-Antwort)
+  int _session = 0;
+  bool currentStatus = false;
+  int get session => _session;
   bool _v13Queried = false; // CAL/FILT nach dem ersten 1.3.0-STAT abgefragt
 
   /// true, wenn die Firmware die 1.3.0-Funktionen kann (CAL0, FILT, P-Feld).
@@ -64,59 +67,58 @@ class SensorConnection extends DeviceConnection {
     adoptPlatformName();
     addLog('Verbunden mit $displayName');
     try {
-      await ble.send('VER');
-      await ble.send('LIN');
-      await ble.send('NAME');
+      final token = session;
+      for (final cmd in ['VER','LIN','NAME']) {
+        if (token != session || dfuRunning || !connected || bootloaderMode) return;
+        try {
+          final line = await ble.exchange(() => ble.send(cmd),
+              (l) => l.startsWith('$cmd;') || l.startsWith('BLV;') || l.startsWith('ERR '),
+              const Duration(milliseconds: 900));
+          if (line.startsWith('BLV;')) return;
+        } on TimeoutException {
+          // Some older firmware does not implement all three queries.
+        }
+      }
     } catch (_) {}
   }
 
-  /// Wartet auf die Antwort der laufenden CAL-Abfrage (siehe [requestCal]).
-  Completer<CalibrationValue>? _calWaiter;
+  Future<CalibrationValue?>? _calPending;
+  Future<int?>? _filterPending;
 
-  /// Fragt den Kalibrierwert ab und wartet auf die Antwort. Wird nur für die
-  /// Sicherung gebraucht und daher bewusst nicht bei jedem Verbinden gesendet
-  /// – Firmware vor 1.2.9 kennt `CAL` nicht und würde mit `ERR ?` antworten.
-  /// Null = keine Antwort (zu alte Firmware oder Verbindung weg).
-  Future<CalibrationValue?> requestCal(
-      {Duration timeout = const Duration(seconds: 3)}) async {
-    _calWaiter = Completer<CalibrationValue>();
+  Future<T?> _read<T>(String cmd, T? Function(String) parse, Duration timeout) async {
+    if (!connected || dfuRunning) return null;
     try {
-      await send('CAL');
-      return await _calWaiter!.future.timeout(timeout);
+      final reply = await ble.exchange(() => send(cmd),
+          (line) => parse(line) != null, timeout);
+      return parse(reply);
     } catch (_) {
       return null;
-    } finally {
-      _calWaiter = null;
     }
   }
 
-  /// Nullpunkt und Filterstärke nacheinander abfragen (die Firmware hat
-  /// einen einzelnen Kommandopuffer - zwischen den Kommandos etwas Luft).
+  Future<CalibrationValue?> requestCal({Duration timeout = const Duration(seconds: 3)}) {
+    final token = session;
+    return _calPending ??= _read('CAL', parseCal, timeout).whenComplete(() {
+      if (token == session) _calPending = null;
+    });
+  }
+
+  Future<int?> requestFilt({Duration timeout = const Duration(seconds: 3)}) {
+    final token = session;
+    return _filterPending ??= _read('FILT', parseFilt, timeout).whenComplete(() {
+      if (token == session) _filterPending = null;
+    });
+  }
+
   Future<void> _queryV13() async {
-    try {
-      await send('CAL');
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      await send('FILT');
-    } catch (_) {}
+    final token = session;
+    await _basics;
+    if (token != session || dfuRunning) return;
+    await requestCal();
+    if (token == session && !dfuRunning) await requestFilt();
   }
 
-  /// Wartet auf die Antwort der laufenden FILT-Abfrage (siehe [requestFilt]).
-  Completer<int>? _filtWaiter;
-
-  /// Fragt die Filterstärke ab und wartet auf die Antwort.
-  /// Null = keine Antwort (Firmware vor 1.3.0 oder Verbindung weg).
-  Future<int?> requestFilt(
-      {Duration timeout = const Duration(seconds: 3)}) async {
-    _filtWaiter = Completer<int>();
-    try {
-      await send('FILT');
-      return await _filtWaiter!.future.timeout(timeout);
-    } catch (_) {
-      return null;
-    } finally {
-      _filtWaiter = null;
-    }
-  }
+  Future<void>? _basics;
 
   /// Kommando senden und im Log vermerken. Wirft bei Sendefehler.
   Future<void> send(String cmd) async {
@@ -126,11 +128,18 @@ class SensorConnection extends DeviceConnection {
 
   @override
   void onLinkUp() {
-    _queryBasics();
+    _session++;
+    currentStatus=false;
+    _basics = _queryBasics();
   }
 
   @override
   void onLinkDown() {
+    _session++;
+    currentStatus=false;
+    calValue=null;
+    _calPending=null;
+    _filterPending=null;
     linCurve = null;
     sensorName = null;
     filtValue = null;
@@ -146,7 +155,9 @@ class SensorConnection extends DeviceConnection {
   Future<void> _checkFirmwareUpdate() async {
     if (!FirmwareChannels.automatic) return;
     try {
+      final token = session;
       final fresh = await fwRepo.fetchBinAssets();
+      if (session != token) return;
       if (!FirmwareChannels.automatic || !connected) return;
       fwAssets = fresh.where((asset) => asset.enabled).toList();
       // Nur Assets der eigenen Hardware-Variante bewerten - sonst meldet
@@ -174,6 +185,7 @@ class SensorConnection extends DeviceConnection {
     }
     final st = SensorStatus.parse(line);
     if (st != null) {
+      currentStatus = connected;
       status = st;
       bootloaderMode = false; // normale Firmware sendet STAT
       notifyListeners();
@@ -183,7 +195,7 @@ class SensorConnection extends DeviceConnection {
       }
       // Ab Firmware 1.3.0 (P-Feld vorhanden): Nullpunkt und Filterstärke
       // einmal je Verbindung abfragen, damit die Anzeige gefüllt ist.
-      if (!_v13Queried && st.rawPress != null) {
+      if (!dfuRunning && !_v13Queried && st.rawPress != null) {
         _v13Queried = true;
         _queryV13();
       }
@@ -201,9 +213,6 @@ class SensorConnection extends DeviceConnection {
     if (cal != null) {
       calValue = cal;
       if (cal.offset != null) zeroOffset = cal.offset;
-      if (_calWaiter != null && !_calWaiter!.isCompleted) {
-        _calWaiter!.complete(cal);
-      }
       notifyListeners();
       return;
     }
@@ -241,9 +250,6 @@ class SensorConnection extends DeviceConnection {
     final filt = parseFilt(line);
     if (filt != null) {
       filtValue = filt;
-      if (_filtWaiter != null && !_filtWaiter!.isCompleted) {
-        _filtWaiter!.complete(filt);
-      }
       notifyListeners();
       return;
     }
@@ -270,6 +276,7 @@ class SensorConnection extends DeviceConnection {
 
   @override
   void dispose() {
+    _session++;
     _lineSub?.cancel();
     super.dispose();
   }

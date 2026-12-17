@@ -11,6 +11,7 @@ class SensorStatus {
   final int? fluidType; // 0..15
   final int? capacity; // Liter
   final int? instance; // 0..15
+  final bool resetScopes;
   final bool? calibrated; // 100%-Kalibrierung vorhanden
   final String? version; // Firmware-Version, z. B. "1.2.0"
   final int? hwVariant; // Hardware-Variante (Messprinzip): 1000=Druck V1,
@@ -31,6 +32,7 @@ class SensorStatus {
     this.fluidType,
     this.capacity,
     this.instance,
+    this.resetScopes = false,
     this.calibrated,
     this.version,
     this.hwVariant,
@@ -63,6 +65,7 @@ class SensorStatus {
       fluidType: int.tryParse(map['F'] ?? ''),
       capacity: int.tryParse(map['C'] ?? ''),
       instance: int.tryParse(map['I'] ?? ''),
+      resetScopes: map['RST'] == '1',
       calibrated: map['CAL'] == '1',
       version: map['V'],
       hwVariant: _hwvNumber(map['HWV']),
@@ -374,7 +377,35 @@ String buildLinCommand(List<int> points) {
   return 'LIN ${points.join(',')}';
 }
 
-/// Only the calibration-preserving RESETCOMM command is used by this app.
+enum SensorReset {
+  communication('Kommunikation zurücksetzen', 'RESETCOMM',
+      'Name, NMEA-Adresse, Instanz, Benutzer-PIN und Kopplungen werden zurückgesetzt. Tankdaten und Kalibrierung bleiben erhalten.'),
+  tank('Tankdaten zurücksetzen', 'RESETTANK',
+      'Wasser, 100 Liter, lineare Tankform und Standardglättung (50). Kalibrierung, Name, Instanz, PIN und Kopplungen bleiben erhalten.'),
+  user('Werkseinstellungen', 'RESETUSER',
+      'Kommunikation und Tankdaten werden zurückgesetzt, persönliche PIN und Kopplungen entfernt. Nullpunkt und 100-%-Wert bleiben erhalten.'),
+  full('Vollständiger Werksreset', 'RESETFULL CONFIRM',
+      'Auch Nullpunkt und 100-%-Wert werden gelöscht. Tankdaten und Kommunikation werden zurückgesetzt, persönliche PIN und Kopplungen entfernt. Anschließend neu kalibrieren.');
+
+  const SensorReset(this.title, this.command, this.description);
+  final String title;
+  final String command;
+  final String description;
+  bool get removesBond => this != tank;
+
+  bool allowed(SensorStatus? status, bool developer) =>
+      supportsSensorCommunicationReset(status?.version) &&
+      (this == communication || status?.resetScopes == true) &&
+      (this != full || developer);
+
+  bool? ack(String line) {
+    final verb = this == communication ? 'FACTORYRESET' : command.split(' ').first;
+    if (line.trim() == 'OK $verb') return true;
+    if (line.trim() == 'ERR $verb') return false;
+    return null;
+  }
+}
+
 bool supportsSensorCommunicationReset(String? version) {
   final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)(?:-rc\.[1-9]\d*)?$').firstMatch(version ?? '');
   if (m == null) return false;

@@ -35,6 +35,31 @@ class ProteusBle extends ProteusLink {
   @override
   void onReset() => _lines.reset();
 
+  /// Subscribe before writing. A failed write must never leave a timeout
+  /// or a listener waiting for an answer from the next connection.
+  Future<String> exchange(Future<void> Function() writeRequest,
+      bool Function(String) matches, Duration timeout) async {
+    final answer = Completer<String?>();
+    void finish(String? line) {
+      if (!answer.isCompleted) answer.complete(line);
+    }
+    final sub = lines.listen((line) {
+      if (matches(line)) finish(line);
+    }, onDone: () => finish(null));
+    final state = connected.listen((up) {
+      if (!up) finish(null);
+    });
+    try {
+      await writeRequest();
+      final line = await answer.future.timeout(timeout);
+      if (line == null) throw StateError('BLE-Verbindung getrennt');
+      return line;
+    } finally {
+      await sub.cancel();
+      await state.cancel();
+    }
+  }
+
   /// Sendet ein Kommando (Zeilenende wird ergänzt).
   Future<void> send(String cmd) => write(utf8.encode('$cmd\n'));
 
@@ -51,26 +76,35 @@ class ProteusBle extends ProteusLink {
 
 class _LineSplitter {
   final _controller = StreamController<String>.broadcast();
-  String _buffer = '';
+  // Collect bytes first. A UTF-8 character may span two notifications.
+  final _buffer = <int>[];
+  bool _discard = false;
 
   Stream<String> get stream => _controller.stream;
 
   void add(List<int> data) {
-    _buffer += utf8.decode(data, allowMalformed: true);
-    int idx;
-    while ((idx = _buffer.indexOf('\n')) >= 0) {
-      // Steuerzeichen entfernen – u. a. den 0x01-Datenheader, den das
-      // Proteus-Modul jeder Notification voranstellt.
-      final line = _buffer
-          .substring(0, idx)
-          .replaceAll(RegExp(r'[\x00-\x1F]'), '')
-          .trim();
-      _buffer = _buffer.substring(idx + 1);
-      if (line.isNotEmpty) _controller.add(line);
+    for (final byte in data) {
+      if (byte == 10) {
+        if (!_discard && _buffer.isNotEmpty) {
+          final line = utf8.decode(_buffer, allowMalformed: true).trim();
+          if (line.isNotEmpty) _controller.add(line);
+        }
+        reset();
+      } else if (!_discard && byte >= 32) {
+        if (_buffer.length >= 1024) {
+          _discard = true;
+          _buffer.clear();
+        } else {
+          _buffer.add(byte);
+        }
+      }
     }
   }
 
-  void reset() => _buffer = '';
+  void reset() {
+    _buffer.clear();
+    _discard = false;
+  }
 
   void close() => _controller.close();
 }

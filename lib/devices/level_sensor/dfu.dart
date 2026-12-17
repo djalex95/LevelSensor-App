@@ -90,6 +90,12 @@ class DfuTransfer {
   /// Nutzdaten je DFUD-Paket (passt inkl. Header in einen BLE-Write).
   static const int chunk = 192;
 
+  /// ATT header (3), Proteus (1), DFUD with offset (8).
+  static int payloadSize(int mtu) {
+    if (mtu < 23) throw StateError('BLE-Paketgröße zu klein');
+    return mtu - 12 < chunk ? mtu - 12 : chunk;
+  }
+
   DfuTransfer({
     required this.ble,
     required this.device,
@@ -114,6 +120,7 @@ class DfuTransfer {
     onProgress('Update wird vorbereitet…', 0);
     String? peer;
     for (int round = 0; ; round++) {
+      if (round > 4) throw StateError('Keine stabile Bootloader-Verbindung');
       if (ble.isConnected) {
         peer = await _probeVer();
         if (peer == null || peer.startsWith('BLV')) {
@@ -127,10 +134,8 @@ class DfuTransfer {
               '(antwortet weiterhin als App-Firmware).');
         }
         try {
-          final okFut = _awaitLine(
-              (l) => l.startsWith('OK DFU'), const Duration(seconds: 3));
-          await ble.send('DFU');
-          await okFut;
+          await ble.exchange(() => ble.send('DFU'),
+              (line) => line == 'OK DFU', const Duration(seconds: 3));
         } catch (_) {/* keine Bestätigung - Sensor resettet trotzdem */}
         try {
           await ble.disconnect();
@@ -162,6 +167,9 @@ class DfuTransfer {
       }
     }
 
+    // Check negotiated MTU before DFUS can erase the application.
+    if (!ble.isConnected) throw StateError('Bootloader nicht verbunden');
+    final blockSize = payloadSize(device.mtuNow);
     // 3) Transfer starten.
     onProgress('Übertragung startet…', 0);
     final s = await _sendAndAwait(buildDfuStart(size, crc),
@@ -179,7 +187,7 @@ class DfuTransfer {
     int off = 0;
     int retries = 0;
     while (off < size) {
-      final end = (off + chunk < size) ? off + chunk : size;
+      final end = (off + blockSize < size) ? off + blockSize : size;
 
       String r;
       try {
@@ -196,17 +204,12 @@ class DfuTransfer {
         await Future.delayed(const Duration(milliseconds: 150));
         continue; // dasselbe Paket erneut senden
       }
+      final ack = okRe.firstMatch(r) ?? seqRe.firstMatch(r);
+      final next = int.tryParse(ack?[1] ?? '');
+      if (next == off && ++retries <= maxRetries) continue;
+      if (next != end) throw Exception('Ungültige Blockbestätigung bei $off: $r');
       retries = 0;
-
-      final ok = okRe.firstMatch(r);
-      final seq = seqRe.firstMatch(r);
-      if (ok != null) {
-        off = int.parse(ok.group(1)!); // vom Bootloader bestätigte Position
-      } else if (seq != null) {
-        off = int.parse(seq.group(1)!); // Ack war verloren -> resynchronisieren
-      } else {
-        throw Exception('Übertragungsfehler: $r'); // echter Fehler (z. B. write)
-      }
+      off = end;
       onProgress('Übertrage… ${(off * 100 / size).round()} %', off / size);
     }
 
@@ -228,7 +231,7 @@ class DfuTransfer {
         }
         if (ble.isConnected) {
           await Future.delayed(const Duration(milliseconds: 600));
-          return;
+          if (ble.isConnected) return;
         }
       } catch (e) {
         last = e;
@@ -243,54 +246,15 @@ class DfuTransfer {
   /// schnelle Antwort zwischen Write und Listen verloren gehen.
   Future<String?> _probeVer() async {
     try {
-      final fut = _awaitLine(
-          (l) => l.startsWith('BLV') || l.startsWith('VER'),
+      return await ble.exchange(() => ble.send('VER'),
+          (l) => l.startsWith('BLV;') || l.startsWith('VER;'),
           const Duration(seconds: 3));
-      await ble.send('VER');
-      return await fut;
     } catch (_) {
       return null;
     }
   }
 
-  /// Registriert erst den Antwort-Listener und sendet DANN das Paket.
-  /// Vorher wurde nach dem Senden subscribed – eine sehr schnelle Antwort
-  /// konnte so zwischen Write und Listen verloren gehen (sporadische
-  /// Timeouts, bei DFUS/DFUE ohne Retry sichtbar als Abbruch).
   Future<String> _sendAndAwait(
-      List<int> data, bool Function(String) match, Duration timeout) async {
-    final c = Completer<String>();
-    late StreamSubscription<String> sub;
-    sub = ble.lines.listen((line) {
-      if (match(line) && !c.isCompleted) {
-        c.complete(line);
-        sub.cancel();
-      }
-    });
-    try {
-      await ble.sendData(data);
-    } catch (_) {
-      await sub.cancel();
-      rethrow;
-    }
-    return c.future.timeout(timeout, onTimeout: () {
-      sub.cancel();
-      throw TimeoutException('Keine Antwort ($timeout)');
-    });
-  }
-
-  Future<String> _awaitLine(bool Function(String) match, Duration timeout) {
-    final c = Completer<String>();
-    late StreamSubscription<String> sub;
-    sub = ble.lines.listen((line) {
-      if (match(line) && !c.isCompleted) {
-        c.complete(line);
-        sub.cancel();
-      }
-    });
-    return c.future.timeout(timeout, onTimeout: () {
-      sub.cancel();
-      throw TimeoutException('Keine Antwort ($timeout)');
-    });
-  }
+      List<int> data, bool Function(String) match, Duration timeout) =>
+      ble.exchange(() => ble.sendData(data), match, timeout);
 }

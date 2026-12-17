@@ -206,7 +206,7 @@ class DeviceRegistry extends ChangeNotifier {
   /// Sensoren so lange mit. Ein Suchlauf von drei Sekunden ersetzt diese
   /// unbestimmte Wartezeit durch eine feste und kurze.
   Future<void> connectKnown() async {
-    if (devices.isEmpty) return;
+    if (_suspended || dfuActive != null || devices.isEmpty) return;
     if (devices.length == 1) {
       /* Bei einem einzigen Sensor gibt es niemanden, den ein Fehlversuch
        * aufhalten koennte - da waere der Suchlauf nur drei Sekunden
@@ -218,6 +218,7 @@ class DeviceRegistry extends ChangeNotifier {
       return;
     }
     final present = await _scanForKnown();
+    if (_suspended || dfuActive != null) return;
     for (final s in devices) {
       if (s.connected || s.connecting || s.dfuRunning) continue;
       /* Nicht gesehen heisst nicht "gibt es nicht": ein Sensor, der gerade
@@ -233,6 +234,7 @@ class DeviceRegistry extends ChangeNotifier {
   Future<Set<String>> _scanForKnown(
       {Duration dauer = const Duration(seconds: 3)}) async {
     final seen = <String>{};
+    var startedHere = false;
     StreamSubscription<List<ScanResult>>? sub;
     try {
       sub = FlutterBluePlus.scanResults.listen((results) {
@@ -242,6 +244,7 @@ class DeviceRegistry extends ChangeNotifier {
       });
       if (!FlutterBluePlus.isScanningNow) {
         await FlutterBluePlus.startScan(timeout: dauer);
+        startedHere = true;
       }
       await Future<void>.delayed(dauer);
     } catch (e) {
@@ -251,7 +254,7 @@ class DeviceRegistry extends ChangeNotifier {
     } finally {
       await sub?.cancel();
       try {
-        await FlutterBluePlus.stopScan();
+        if (startedHere && FlutterBluePlus.isScanningNow) await FlutterBluePlus.stopScan();
       } catch (_) {}
     }
     return seen;
@@ -288,6 +291,7 @@ class DeviceRegistry extends ChangeNotifier {
 
   @override
   void dispose() {
+    _suspended = true;
     _reconnectTimer?.cancel();
     _scanSub?.cancel();
     for (final s in devices) {
