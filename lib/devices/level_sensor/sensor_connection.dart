@@ -9,10 +9,53 @@ import 'sensor_ble.dart';
 /// [ProteusBle], geparster Status, Kalibrierung, Kennlinie. Verbinden,
 /// Wiederverbinden, Log und RSSI erbt er von [DeviceConnection].
 class SensorConnection extends DeviceConnection {
-  SensorConnection({required super.id, required super.name})
-      : super(link: ProteusBle()) {
+  SensorConnection({required super.id, required super.name, ProteusBle? transport})
+      : super(link: transport ?? ProteusBle()) {
     _lineSub = ble.lines.listen(_onLine);
   }
+
+  // The MCU acknowledges the flash commit before rebooting. The Proteus
+  // then needs an idle radio for name, security mode, PIN and bond changes.
+  Timer? _pinTimer;
+  int _pinSeconds = 0;
+  bool _removingBond = false;
+  bool get pairingPaused => _pinSeconds > 0 || _removingBond;
+  String get pairingHint => _pinSeconds > 0
+      ? 'PIN-Einrichtung · noch $_pinSeconds s warten'
+      : 'Alte Kopplung wird entfernt …';
+
+  @override
+  Future<void> connect({bool manual = false}) async {
+    if (pairingPaused) return;
+    await super.connect(manual: manual);
+  }
+
+  /// Call only after a positive PIN or communication reset acknowledgement.
+  Future<bool> preparePairing() async {
+    if (pairingPaused || _closed) return false;
+    _removingBond = true;
+    _pinSeconds = 20;
+    _pinTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      _pinSeconds = (20 - timer.tick).clamp(0, 20);
+      if (_pinSeconds == 0) timer.cancel();
+      notifyListeners();
+    });
+    try {
+      // Cancel Android's persistent autoConnect first. Waiting only in
+      // the registry cannot stop a pending OS connection request.
+      try {
+        await disconnect();
+      } catch (_) {
+        if (!_closed) addLog('Trennung nach PIN-Wechsel nicht bestätigt.');
+      }
+      return await ble.forgetBond();
+    } finally {
+      _removingBond = false;
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  bool _closed = false;
 
   /// Kennung in der gespeicherten Geräteliste.
   static const String kindId = 'levelsense';
@@ -277,6 +320,8 @@ class SensorConnection extends DeviceConnection {
   @override
   void dispose() {
     _session++;
+    _closed = true;
+    _pinTimer?.cancel();
     _lineSub?.cancel();
     super.dispose();
   }

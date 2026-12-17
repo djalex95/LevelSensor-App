@@ -14,6 +14,7 @@ import '../core/device_connection.dart';
 import '../core/device_registry.dart';
 import '../core/github_releases.dart';
 import '../devices/device_types.dart';
+import '../devices/level_sensor/sensor_connection.dart';
 import 'camper/camper_view.dart';
 import 'conn_log_dialog.dart';
 import 'dev_mode.dart';
@@ -438,6 +439,7 @@ class _DashboardPageState extends State<DashboardPage>
           children: [
             ListTile(
               leading: Icon(c.connected ? Icons.link_off : Icons.link),
+              enabled: c is! SensorConnection || !c.pairingPaused,
               title: Text(c.connected ? 'Trennen' : 'Jetzt verbinden'),
               onTap: () {
                 Navigator.pop(ctx);
@@ -604,7 +606,10 @@ class _DashboardPageState extends State<DashboardPage>
 
     String stateText;
     Color stateColor;
-    if (c.connected) {
+    if (c is SensorConnection && c.pairingPaused) {
+      stateText = c.pairingHint;
+      stateColor = cs.tertiary;
+    } else if (c.connected) {
       stateText = c.bootloaderMode ? 'Bootloader-Modus' : 'verbunden';
       stateColor = c.bootloaderMode ? cs.tertiary : const Color(0xFF43A047);
     } else if (c.connecting) {

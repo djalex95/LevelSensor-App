@@ -204,11 +204,15 @@ class _SensorPageState extends State<SensorPage> {
       }
       if (scope.removesBond) {
         c.sensorName = null;
-        await c.ble.forgetBond();
-        if (mounted) widget.registry.refreshNamesFromScan();
+        final removed = await c.preparePairing();
+        if (!mounted) return;
+        _snack(removed
+            ? 'Reset bestätigt. Nach der Wartezeit mit der Werks-PIN koppeln.'
+            : 'Reset bestätigt. Alte Kopplung ggf. in den Bluetooth-Einstellungen entfernen. Wartezeit beachten.');
+      } else {
+        _snack('Tankdaten zurückgesetzt. Die Kopplung bleibt erhalten.');
       }
       if (!mounted) return;
-      _snack('Reset bestätigt. Der Sensor startet neu.');
       Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (_) {
       _snack('Reset nicht bestätigt. Sensorzustand vor einem neuen Versuch prüfen.');
@@ -769,7 +773,13 @@ class _SensorPageState extends State<SensorPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (c.connecting) ...[
+            if (c.pairingPaused) ...[
+              const Icon(Icons.hourglass_top, size: 40),
+              const SizedBox(height: 12),
+              Text(c.pairingHint, textAlign: TextAlign.center),
+              const Text('Die App verbindet sich anschließend automatisch.',
+                  textAlign: TextAlign.center),
+            ] else if (c.connecting) ...[
               const CircularProgressIndicator(),
               const SizedBox(height: 16),
               Text('Verbinde…', style: TextStyle(color: hint)),
@@ -1467,19 +1477,12 @@ class _SensorPageState extends State<SensorPage> {
       _snack('PIN-Änderung nicht bestätigt. Kopplung prüfen.');
       return;
     }
-    if (!mounted) return;
-    _pinCtrl.clear();
-    /* Der Sensor startet jetzt neu und legt die neue PIN an. Der alte
-     * Android-Bond gehört zur alten PIN und macht den nächsten Versuch
-     * kaputt – deshalb gleich entfernen, sobald die Verbindung weg ist. */
-    await Future.delayed(const Duration(seconds: 2));
-    final gone = await c.ble.forgetBond();
+    if (mounted) _pinCtrl.clear();
+    final gone = await c.preparePairing();
     if (!mounted) return;
     _snack(gone
-        ? 'PIN geändert, alte Kopplung entfernt. Beim Neuverbinden fragt '
-            'das Handy die neue PIN ab.'
-        : 'PIN gesendet. Die Verbindung trennt sich gleich – beim '
-            'Neuverbinden die neue PIN eingeben.');
+        ? 'PIN gespeichert. Nach der Wartezeit mit der neuen PIN koppeln.'
+        : 'PIN gespeichert. Alte Kopplung ggf. in den Bluetooth-Einstellungen entfernen. Wartezeit beachten.');
   }
 
   /// Sicherheitsabfrage und Nullpunkt-Kalibrierung (CAL0).
