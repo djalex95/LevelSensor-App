@@ -120,7 +120,7 @@ class SensorConnection extends DeviceConnection {
 
   /// Kommando senden und im Log vermerken. Wirft bei Sendefehler.
   Future<void> send(String cmd) async {
-    addLog(cmd.toUpperCase().startsWith('PIN ') ? '> PIN ******' : '> $cmd');
+    addLog(sensorCommandLog(cmd));
     await ble.send(cmd);
   }
 
@@ -144,8 +144,11 @@ class SensorConnection extends DeviceConnection {
   /// Beim ersten STAT mit Versionsnummer je Verbindung: neuere Firmware
   /// für die eigene Hardware-Variante im GitHub-Release?
   Future<void> _checkFirmwareUpdate() async {
+    if (!FirmwareChannels.automatic) return;
     try {
-      if (fwAssets.isEmpty) fwAssets = await fwRepo.fetchBinAssets();
+      final fresh = await fwRepo.fetchBinAssets();
+      if (!FirmwareChannels.automatic || !connected) return;
+      fwAssets = fresh.where((asset) => asset.enabled).toList();
       // Nur Assets der eigenen Hardware-Variante bewerten - sonst meldet
       // die App einem V1-Sensor ein "Update", das es fuer ihn nicht gibt.
       final match = assetsForVariant(fwAssets, status?.hwVariant);

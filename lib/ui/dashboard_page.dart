@@ -672,8 +672,8 @@ class _DashboardPageState extends State<DashboardPage>
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: Badge(
-                          label: const Text('Update'),
-                          backgroundColor: cs.primary,
+                          label: Text(c.latestVersion?.contains('-rc.') == true ? 'Testversion' : 'Update'),
+                          backgroundColor: c.latestVersion?.contains('-rc.') == true ? Colors.deepOrange : cs.primary,
                         ),
                       ),
                     if (c.connected) SignalBars(lit: lit, color: sigColor),

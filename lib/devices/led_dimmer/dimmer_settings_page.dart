@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/device_registry.dart';
 import '../../core/github_releases.dart';
+import '../../ui/firmware_channels.dart';
 import '../../ui/dev_mode.dart';
 import 'dimmer_connection.dart';
 import 'dimmer_firmware.dart';
@@ -291,6 +292,17 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
         ],
         if (!running) ...[
           const SizedBox(height: 12),
+          FirmwareChannelSettings(
+            registry: widget.registry,
+            changed: _fwLoading ? null : () {
+              setState(() {
+                _fwAssets = [];
+                _fwSel = null;
+                _fwError = null;
+              });
+              if (FirmwareChannels.automatic) _loadReleases();
+            },
+          ),
           if (_fwAssets.isNotEmpty)
             DropdownButton<FirmwareAsset>(
               isExpanded: true,
@@ -301,7 +313,8 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
                       value: a,
                       child: Text(isDimmerDebugName(a.assetName)
                           ? 'Debug · ${a.label} · UART aktiv'
-                          : 'Release · ${a.label}',
+                          : a.preview ? a.label : 'Release · ${a.label}',
+                          style: a.preview ? const TextStyle(color: Colors.deepOrange) : null,
                           overflow: TextOverflow.ellipsis)),
               ],
               onChanged: (a) => setState(() => _fwSel = a),
@@ -358,9 +371,13 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
     try {
       final assets =
           await DimmerConnection.fwRepo.fetchAssets('.ldimg');
+      if (!mounted) return;
       DimmerConnection.fwAssets = assets;
       _refreshOptions();
-      if (_fwAssets.isEmpty) _fwError = 'Kein Release mit .ldimg-Datei gefunden.';
+      final current = c.info?.appVersionText;
+      final latest = dimmerFirmwareOptions(assets, developer:false, hw061: c.has(DimmerCap.hw061)).firstOrNull?.version;
+      c.setUpdateInfo(latest, current != null && latest != null && isNewerVersion(latest,current));
+      if (_fwAssets.isEmpty) _fwError = 'Keine passende Firmware im gewählten Kanal gefunden.';
     } catch (e) {
       _fwError = 'Releases nicht abrufbar ($e). Ist das Firmware-Repository '
           'öffentlich? Sonst die .ldimg-Datei aufs Handy kopieren und '
@@ -372,6 +389,7 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
   Future<void> _installRelease() async {
     final a = _fwSel;
     if (a == null || (!DevMode.on && isDimmerDebugName(a.assetName))) return;
+    if (!await confirmFirmware(context,a) || !mounted) return;
     setState(() {
       _updStatus = 'Lade ${a.assetName}…';
       _updDone = false;
@@ -413,7 +431,7 @@ class _DimmerSettingsPageState extends State<DimmerSettingsPage> {
       return;
     }
     if (asset != null &&
-        (asset.version != img.versionText || isDimmerDebugName(name) != img.isDebug)) {
+        (asset.version.split('-rc.').first != img.versionText || isDimmerDebugName(name) != img.isDebug)) {
       return _snack('Version oder Build stimmt nicht mit dem Download überein.');
     }
     final debug = img.isDebug || isDimmerDebugName(name);

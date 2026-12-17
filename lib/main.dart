@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
 import 'core/debug_log.dart';
+import 'core/github_releases.dart';
 import 'ui/dashboard_page.dart';
 import 'ui/dev_mode.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DevMode.load();
+  await FirmwareChannels.load();
   await DebugLog.load();
   runApp(const CampertronicApp());
 }

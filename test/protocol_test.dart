@@ -2,6 +2,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fuellstand_app/devices/level_sensor/protocol.dart';
 
 void main() {
+  test('Field PIN uses fresh entropy, preserves zeros and redacts both forms', () {
+    for (final v in [null, '2.2.1', '2.3.0', '2.3.1-dev']) {
+      expect(sensorPinCommand('000007', v), 'PIN 000007');
+    }
+    final cmd = sensorPinCommand('000007', '2.3.1');
+    expect(cmd, matches(RegExp(r'^PINSET 000007 [0-9a-f]{32}$')));
+    expect(sensorPinCommand('000007', '2.3.1'), isNot(cmd));
+    expect(sensorCommandLog(cmd), '> PIN ******');
+    expect(sensorCommandLog('PIN 000007'), '> PIN ******');
+    expect(sensorCommandLog('STAT'), '> STAT');
+    expect(() => sensorPinCommand('12345A', '2.3.1'), throwsFormatException);
+    expect(sensorUpdateKeepsPinFormat('2.3.1', 'RESETCOMM\x00'.codeUnits), isFalse);
+    expect(sensorUpdateKeepsPinFormat('2.3.1', 'RESETCOMM\x00PINSET \x00'.codeUnits), isTrue);
+  });
+
   test('LevelSense field firmware cannot run destructive reset', () {
     for (final v in [null, '2.2.1', '2.2.2-dev', '2.3.0-dev', 'unknown']) {
       expect(supportsSensorCommunicationReset(v), isFalse);

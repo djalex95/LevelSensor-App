@@ -203,8 +203,11 @@ class DimmerConnection extends DeviceConnection {
 
   /// Neuere Firmware im GitHub-Release? Setzt den Hinweis an der Kachel.
   Future<void> _checkFirmwareUpdate() async {
+    if (!FirmwareChannels.automatic) return;
     try {
-      if (fwAssets.isEmpty) fwAssets = await fwRepo.fetchAssets('.ldimg');
+      final fresh = await fwRepo.fetchAssets('.ldimg');
+      if (!FirmwareChannels.automatic || !connected) return;
+      fwAssets = fresh.where((asset) => asset.enabled).toList();
       final cur = info?.appVersionText;
       final stable = dimmerFirmwareOptions(fwAssets,
           developer: false, hw061: has(DimmerCap.hw061));

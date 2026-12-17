@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/device_registry.dart';
 import '../../core/github_releases.dart';
+import '../../ui/firmware_channels.dart';
 import '../../ui/conn_log_dialog.dart';
 import '../../ui/dev_mode.dart';
 import '../../ui/widgets/signal_bars.dart';
@@ -1469,7 +1470,7 @@ class _SensorPageState extends State<SensorPage> {
       if (result != null && !ack.isCompleted) ack.complete(result);
     });
     try {
-      await c.send('PIN $pin');
+      await c.send(sensorPinCommand(pin, c.status?.version));
       final accepted = await ack.future.timeout(const Duration(seconds: 5));
       if (!accepted) {
         _snack('PIN abgelehnt. Geräteschlüssel und Speicher prüfen. Kopplung bleibt erhalten.');
@@ -1737,6 +1738,17 @@ class _SensorPageState extends State<SensorPage> {
         ),
         const SizedBox(height: 12),
 
+        FirmwareChannelSettings(
+            registry: widget.registry,
+            changed: _fwLoading ? null : () {
+              setState(() {
+                _fwAssets = [];
+                _fwSel = null;
+                _fwError = null;
+              });
+              if (FirmwareChannels.automatic) _loadGithubFirmware();
+            },
+          ),
         // --- Aus GitHub ---
         Row(
           children: [
@@ -1775,6 +1787,7 @@ class _SensorPageState extends State<SensorPage> {
                         e.key == 0
                             ? '${e.value.label}   ·   neueste'
                             : e.value.label,
+                        style: e.value.preview ? const TextStyle(color: Colors.deepOrange) : null,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ))
@@ -1841,19 +1854,24 @@ class _SensorPageState extends State<SensorPage> {
     });
     try {
       final assets = await SensorConnection.fwRepo.fetchBinAssets();
+      if (!mounted) return;
       SensorConnection.fwAssets = assets; // roh, andere Seiten filtern selbst
       final match = assetsForVariant(assets, c.status?.hwVariant);
+      final current = c.status?.version;
+      c.setUpdateInfo(match.firstOrNull?.version, current != null && match.isNotEmpty &&
+          isNewerVersion(match.first.version, current));
       setState(() {
         _fwAssets = match;
         _fwSel = match.isNotEmpty ? match.first : null;
         if (match.isEmpty) {
           _fwError = assets.isEmpty
-              ? 'Keine .bin in den Releases gefunden.'
+              ? 'Keine Firmware im gewählten Kanal gefunden.'
               : 'Kein Release für die Hardware-Variante dieses Sensors '
                   '(${hwVariantLabel(c.status?.hwVariant, c.status?.hwSuffix)}).';
         }
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _fwAssets = [];
         _fwSel = null;
@@ -1866,7 +1884,7 @@ class _SensorPageState extends State<SensorPage> {
 
   /// Gewählte Firmware herunterladen und das Update starten.
   Future<void> _updateFromGithub(FirmwareAsset a) async {
-    if (c.device == null) return;
+    if (c.device == null || !mounted || !await confirmFirmware(context, a) || !mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -1890,6 +1908,12 @@ class _SensorPageState extends State<SensorPage> {
       return;
     }
     if (mounted) Navigator.pop(context); // Lade-Dialog schließen
+    if (!mounted || !a.enabled) return;
+    if (a.preview && (fw.length != a.size || !latin1.decode(fw).contains(a.version) ||
+        a.hwVariant != c.status?.hwVariant)) {
+      _snack('Die heruntergeladene Testversion passt nicht zum Release.');
+      return;
+    }
     await _runFirmwareUpdate(fw, a.assetName);
   }
 
@@ -1956,7 +1980,7 @@ class _SensorPageState extends State<SensorPage> {
         (sensorUpdateKeepsPinFormat(c.status?.version, fw)
             ? null
             : 'Ziel-Firmware kennt den geschützten PIN-Datensatz nicht. '
-                'Bitte LevelSense 2.3.0 oder neuer wählen.');
+                'Bitte eine kompatible oder neuere LevelSense-Firmware wählen.');
     if (imgErr != null) {
       if (mounted) {
         await showDialog<void>(

@@ -3,6 +3,28 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// App-wide settings. Installation always needs explicit confirmation.
+class FirmwareChannels {
+  static bool stable = true;
+  static bool preview = false;
+  static bool automatic = true;
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    preview = prefs.getBool('fw.preview') ?? false;
+    stable = !preview || (prefs.getBool('fw.stable') ?? true);
+    automatic = prefs.getBool('fw.automatic') ?? true;
+  }
+
+  static Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('fw.stable', stable);
+    await prefs.setBool('fw.preview', preview);
+    await prefs.setBool('fw.automatic', automatic);
+  }
+}
 
 /// Timeouts für die GitHub-Zugriffe: ohne sie hängt der (nicht schließbare)
 /// Ladedialog bei zäher Verbindung beliebig lange.
@@ -25,11 +47,19 @@ bool isNewerVersion(String a, String b) {
     final y = i < pb.length ? pb[i] : 0;
     if (x != y) return x > y;
   }
-  return false;
+  final rc = RegExp(r'-rc\.([1-9]\d*)$');
+  final left = rc.firstMatch(a);
+  final right = rc.firstMatch(b);
+  if (right == null) return false;
+  return left == null || int.parse(left[1]!) > int.parse(right[1]!);
 }
 
 /// Eine herunterladbare Firmware-Datei (.bin) aus einem GitHub-Release.
 class FirmwareAsset {
+  final bool preview;
+  bool get enabled =>
+      preview ? FirmwareChannels.preview : FirmwareChannels.stable;
+
   final String version; // z. B. "1.2.0" (aus Tag/Dateiname extrahiert)
   final String releaseName; // Anzeigename bzw. Tag des Releases
   final String assetName; // Dateiname der .bin
@@ -40,6 +70,7 @@ class FirmwareAsset {
   // der V1-Linie (bis v1.2.9), deren Dateinamen keine Kennung tragen
 
   FirmwareAsset({
+    this.preview = false,
     required this.version,
     required this.releaseName,
     required this.assetName,
@@ -50,7 +81,7 @@ class FirmwareAsset {
   });
 
   /// Kurze Anzeige, z. B. "V 1.2.0".
-  String get label => 'V $version';
+  String get label => preview ? 'Testversion $version' : 'V $version';
 }
 
 /// Hardware-Variante aus einem Asset-Dateinamen, z. B.
@@ -103,22 +134,44 @@ class GithubReleases {
       throw Exception('GitHub-API HTTP ${resp.statusCode}');
     }
     final data = jsonDecode(resp.body) as List<dynamic>;
-    final verRe = RegExp(r'\d+\.\d+\.\d+');
+    return parseAssets(data, extension);
+  }
+
+  static List<FirmwareAsset> parseAssets(List<dynamic> data, String extension) {
+    final verRe = RegExp(r'\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?');
     final result = <FirmwareAsset>[];
     for (final rel in data) {
-      final relName =
-          (rel['name'] as String?)?.trim().isNotEmpty == true
-              ? rel['name'] as String
-              : (rel['tag_name'] as String? ?? '');
+      if (rel['draft'] == true) continue;
+      final tag = rel['tag_name'] as String? ?? '';
+      final rc = RegExp(r'^v(\d+\.\d+\.\d+-rc\.[1-9]\d*)$').firstMatch(tag);
+      final preview = rel['prerelease'] == true;
+      if (!preview && tag.contains('-rc.')) continue;
+      if (preview != (rc != null) ||
+          (preview ? !FirmwareChannels.preview : !FirmwareChannels.stable))
+        continue;
+      final relName = (rel['name'] as String?)?.trim().isNotEmpty == true
+          ? rel['name'] as String
+          : (rel['tag_name'] as String? ?? '');
       final published = DateTime.tryParse(rel['published_at'] as String? ?? '');
       final assets = (rel['assets'] as List<dynamic>?) ?? const [];
       for (final a in assets) {
         final name = a['name'] as String? ?? '';
-        if (name.toLowerCase().endsWith(extension)) {
-          final version = verRe.firstMatch(relName)?.group(0) ??
+        if (preview && extension == '.bin') {
+          final sensor = RegExp(
+                  r'^Fuellstandsensor_v(\d+\.\d+\.\d+-rc\.[1-9]\d*)_hwv(\d{4})\.lsrc$')
+              .firstMatch(name);
+          if (sensor == null || sensor[1] != rc![1]) continue;
+        } else if (!name.toLowerCase().endsWith(extension) ||
+            (!preview && name.contains('-rc.'))) {
+          continue;
+        }
+        {
+          final version = rc?[1] ??
+              verRe.firstMatch(relName)?.group(0) ??
               verRe.firstMatch(name)?.group(0) ??
               relName;
           result.add(FirmwareAsset(
+            preview: preview,
             version: version,
             releaseName: relName,
             assetName: name,
@@ -130,6 +183,11 @@ class GithubReleases {
         }
       }
     }
+    result.sort((a, b) => isNewerVersion(a.version, b.version)
+        ? -1
+        : isNewerVersion(b.version, a.version)
+            ? 1
+            : 0);
     return result;
   }
 
@@ -167,9 +225,7 @@ class GithubAppUpdate {
     }).timeout(_apiTimeout);
     if (resp.statusCode != 200) return null;
     final rel = jsonDecode(resp.body) as Map<String, dynamic>;
-    final tag = (rel['tag_name'] as String?) ??
-        (rel['name'] as String?) ??
-        '';
+    final tag = (rel['tag_name'] as String?) ?? (rel['name'] as String?) ?? '';
     final ver = RegExp(r'\d+\.\d+\.\d+').firstMatch(tag)?.group(0) ?? tag;
     final assets = (rel['assets'] as List<dynamic>?) ?? const [];
     for (final a in assets) {

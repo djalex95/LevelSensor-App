@@ -2,7 +2,7 @@ import '../../core/github_releases.dart';
 
 // GitHub liefert beide Varianten im selben Release und in beliebiger Reihenfolge.
 final _imageName = RegExp(
-    r'^LED_Dimmer_(?:hw061_)?app_v(\d+\.\d+\.\d+)(-dev)?\.ldimg$',
+    r'^LED_Dimmer_(?:hw061_)?app_v(\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?)(-dev)?\.ldimg$',
     caseSensitive: false);
 
 bool isDimmerDebugName(String name) =>
@@ -16,7 +16,7 @@ List<FirmwareAsset> dimmerFirmwareOptions(Iterable<FirmwareAsset> assets,
   final debug = <FirmwareAsset>[];
   for (final asset in assets) {
     final match = _imageName.firstMatch(asset.assetName);
-    if (match == null || match[1] != asset.version) continue;
+    if (match == null || match[1] != asset.version || asset.preview != asset.version.contains('-rc.')) continue;
     if (asset.assetName.toLowerCase().contains('_hw061_') != hw061) continue;
     if (match[2] == null) {
       releases.add(asset);

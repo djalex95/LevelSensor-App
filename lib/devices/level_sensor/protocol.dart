@@ -2,6 +2,8 @@
 /// Siehe PC_Tools/BLE_Protokoll.md für die vollständige Spezifikation.
 library;
 
+import 'dart:math' show Random;
+
 /// Dekodierter Status aus einer `STAT;...`-Zeile.
 class SensorStatus {
   final double? level; // Füllstand in %
@@ -374,12 +376,39 @@ String buildLinCommand(List<int> points) {
 
 /// Only the calibration-preserving RESETCOMM command is used by this app.
 bool supportsSensorCommunicationReset(String? version) {
-  final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)$').firstMatch(version ?? '');
+  final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)(?:-rc\.[1-9]\d*)?$').firstMatch(version ?? '');
   if (m == null) return false;
   final major = int.tryParse(m[1]!);
   final minor = int.tryParse(m[2]!);
   return major == 2 && minor != null && minor >= 3;
 }
+
+bool supportsSensorFieldPin(String? version) {
+  final m = RegExp(r'^2\.(\d+)\.(\d+)(?:-rc\.[1-9]\d*)?$').firstMatch(version ?? '');
+  if (m == null) return false;
+  final minor = int.tryParse(m[1]!);
+  final patch = int.tryParse(m[2]!);
+  return minor != null && patch != null &&
+      (minor > 3 || (minor == 3 && patch >= 1));
+}
+
+String sensorPinCommand(String pin, String? version) {
+  if (!RegExp(r'^[0-9]{6}$').hasMatch(pin)) {
+    throw const FormatException('Sechs Ziffern erforderlich');
+  }
+  if (!supportsSensorFieldPin(version)) return 'PIN $pin';
+  final random = Random.secure();
+  final seed = List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  return 'PINSET $pin $seed';
+}
+
+String sensorCommandLog(String command) =>
+    RegExp(r'^PIN(?:SET)?\s', caseSensitive: false).hasMatch(command)
+        ? '> PIN ******'
+        : '> $command';
 
 bool? parseSensorPinAck(String line) {
   switch (line.trim()) {
@@ -395,5 +424,7 @@ bool? parseSensorPinAck(String line) {
 /// Local compatibility check only. The bootloader checks hardware and transfer CRC.
 bool sensorUpdateKeepsPinFormat(String? current, List<int> image) {
   if (!supportsSensorCommunicationReset(current)) return true;
-  return String.fromCharCodes(image).contains('RESETCOMM\u0000');
+  final content = String.fromCharCodes(image);
+  return content.contains('RESETCOMM\u0000') &&
+      (!supportsSensorFieldPin(current) || content.contains('PINSET \u0000'));
 }
