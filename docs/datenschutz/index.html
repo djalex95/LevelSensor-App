@@ -17,7 +17,7 @@ section + section { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid
 <p><a href="#en">English version</a></p>
 <section>
 <h1>Datenschutzerklärung für die App Campertronic</h1>
-<p>Stand: 30. Dezember 2026</p>
+<p>Stand: 31. Dezember 2026</p>
 <p>Diese Erklärung gilt für die Android-App Campertronic (com.levelsense.fluid).</p>
 <h2>Verantwortlich</h2>
 <p>Alexander Häckelmoser<br>
@@ -26,30 +26,39 @@ E-Mail: a_haeckelmoser@yahoo.de</p>
 <ul>
 <li>Die App braucht kein Benutzerkonto. Sie enthält keine Werbung und keine Analyse- oder Trackingdienste.</li>
 <li>Geräteliste, Einstellungen und Protokolle liegen auf deinem Handy. Ich erhalte sie nicht.</li>
-<li>Über das Internet sucht und lädt die App Firmware-Updates bei GitHub. Dabei erfährt GitHub deine IP-Adresse.</li>
+<li>Über das Internet sucht und lädt die App Firmware-Updates und Cerbo-Treiber bei GitHub. Dabei erfährt GitHub deine IP-Adresse.</li>
+<li>Installierst du Treiber auf deinem Cerbo, geht das root-Passwort verschlüsselt und nur an den Cerbo. Die App speichert es nicht.</li>
 </ul>
 <h2>Bluetooth</h2>
 <p>Die App sucht über Bluetooth nach Geräten in der Nähe und verbindet sich mit den Geräten, die du auswählst. Messwerte, Schaltbefehle und Einstellungen gehen direkt zwischen Handy und Gerät hin und her, nicht über einen Server.</p>
 <p><strong>Berechtigungen:</strong> Ab Android 12 fragt die App nach „Geräte in der Nähe“. Bis Android 11 verlangt das System für die Bluetooth-Suche die Standortfreigabe. Die App bestimmt deinen Standort nicht und speichert ihn nicht.</p>
 <p><strong>Kopplungs-PIN:</strong> Die Kopplung verwaltet Android. Änderst du die PIN in der App, sendet sie die neue PIN über Bluetooth an das Gerät. Die App speichert sie nicht.</p>
+<h2>Cerbo-Treiber im Heimnetz (ab Version 2.6.0)</h2>
+<p>Diese Funktion ist freiwillig. Die App greift erst auf dein Netzwerk zu, wenn du „Treiber installieren“ öffnest.</p>
+<p><strong>Suche:</strong> Die App schickt dann eine Suchanfrage in das Netzwerk, mit dem dein Handy verbunden ist. Antworten Victron-Geräte wie der Cerbo GX, zeigt sie deren Modell, Softwarestand, Seriennummer und IP-Adresse an. Diese Angaben bleiben auf dem Handy, die Trefferliste wird nicht gespeichert.</p>
+<p><strong>Anmeldung:</strong> Zum Installieren gibst du die IP-Adresse des Geräts und sein root-Passwort ein. Die App sendet das Passwort über eine verschlüsselte Verbindung (SSH) nur an dieses Gerät. Sie hält es im Arbeitsspeicher, solange die Seite offen ist, und speichert es nicht.</p>
+<p><strong>Wiedererkennung:</strong> Nach der Anmeldung merkt sich die App zur IP-Adresse den Fingerabdruck des Geräteschlüssels. Meldet sich dort später ein anderes Gerät, fragt sie nach, bevor sie das Passwort sendet.</p>
+<p><strong>Auf dem Cerbo:</strong> Die App liest Softwarestand, CAN-Anschlüsse und installierte Treiber aus. Erst nach deiner Bestätigung überträgt sie einen Treiber. Der Treiber, seine Einstellungen und Sicherungen früherer Versionen liegen auf deinem Cerbo. Ich habe darauf keinen Zugriff.</p>
 <h2>Daten auf deinem Handy</h2>
 <p>Die App speichert:</p>
 <ul>
 <li>Bluetooth-Kennung, Name und Typ der Geräte, die du hinzugefügt hast</li>
 <li>deine Markierungen in der Camper-Ansicht und die gewählte Ansicht</li>
 <li>Einstellungen der App, zum Beispiel zur Update-Suche</li>
+<li>IP-Adresse und Schlüssel-Fingerabdruck der Cerbos, an denen du dich angemeldet hast</li>
 <li>ein Verbindungsprotokoll mit höchstens etwa 500 Zeilen. Es enthält Uhrzeiten, Bluetooth-Kennungen und Fehlermeldungen und dient der Fehlersuche. Es verlässt das Handy nur, wenn du es selbst kopierst und weitergibst.</li>
 </ul>
 <p>Sicherungen der Sensoreinstellungen und Tankform-Tabellen speichert die App nur, wenn du es auslöst, und an dem Ort, den du auswählst. Eine Sicherung kann Name und Kennung des Sensors enthalten, aber keine PIN.</p>
 <p><strong>Google-Sicherung:</strong> Ist auf deinem Handy die Android-Sicherung eingeschaltet, kann Android die App-Daten in deinem Google-Konto sichern. Das steuerst du in den Einstellungen des Handys.</p>
-<p><strong>Löschen:</strong> Einzelne Geräte entfernst du in der App. Löschst du die App-Daten oder die App, sind alle diese Daten auf dem Handy weg. Für eine Google-Sicherung und für selbst gespeicherte Dateien gilt das nicht, sie löschst du getrennt.</p>
-<h2>Firmware-Updates über GitHub</h2>
+<p><strong>Löschen:</strong> Einzelne Bluetooth-Geräte entfernst du in der App. Löschst du die App-Daten oder die App, sind alle diese Daten auf dem Handy weg. Für eine Google-Sicherung und für selbst gespeicherte Dateien gilt das nicht, sie löschst du getrennt.</p>
+<h2>Firmware und Cerbo-Treiber über GitHub</h2>
 <p>Beim Verbinden mit einem Gerät und auf der Seite für Firmware-Updates fragt die App bei GitHub nach, ob es neue Firmware gibt. Die Firmware selbst lädt sie erst, wenn du das Update startest.</p>
-<p>Dabei erhält GitHub technisch bedingt deine IP-Adresse, den Zeitpunkt, die abgefragte Adresse und eine allgemeine Programmkennung. Aus der abgefragten Adresse lässt sich ableiten, für welchen Gerätetyp gesucht wird. Name, Kennung, PIN und Messwerte deiner Geräte überträgt die App nicht. Die Verbindung ist verschlüsselt (HTTPS).</p>
+<p>Öffnest du die Treiberseite eines Cerbos, fragt die App nach der neuesten Version der Treiber. Den Treiber lädt sie erst, wenn du die Installation bestätigst.</p>
+<p>Dabei erhält GitHub technisch bedingt deine IP-Adresse, den Zeitpunkt, die abgefragte Adresse und eine allgemeine Programmkennung. Aus der abgefragten Adresse lässt sich ableiten, für welchen Gerätetyp oder Treiber gesucht wird. Name, Kennung, PIN und Messwerte deiner Geräte überträgt die App nicht, ebenso wenig Passwort, Seriennummer oder Adresse deines Cerbos. Die Verbindung ist verschlüsselt (HTTPS).</p>
 <p>Anbieter ist GitHub, Inc., USA. GitHub verarbeitet diese Daten in eigener Verantwortung, auch außerhalb der EU: <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">Datenschutzerklärung von GitHub</a>.</p>
-<p>Rechtsgrundlage ist mein berechtigtes Interesse, sichere und aktuelle Gerätesoftware bereitzustellen (Art. 6 Abs. 1 Buchst. f DSGVO). Du kannst die automatische Suche unter Firmware-Update → Update-Einstellungen → „Automatisch nach Updates suchen“ ausschalten.</p>
+<p>Rechtsgrundlage ist mein berechtigtes Interesse, sichere und aktuelle Gerätesoftware bereitzustellen (Art. 6 Abs. 1 Buchst. f DSGVO). Du kannst die automatische Suche nach Firmware unter Firmware-Update → Update-Einstellungen → „Automatisch nach Updates suchen“ ausschalten. Nach Treibern sucht die App nur, wenn du die Treiberseite öffnest.</p>
 <h2>3D-Ansicht</h2>
-<p>Das Camper-Modell ist in der App enthalten und wird mit der Android-Komponente WebView angezeigt. Dafür lädt die App nichts aus dem Internet. WebView stammt von Google und kann je nach Einstellung deines Handys Nutzungs- und Diagnosedaten an Google senden.</p>
+<p>Das Camper-Modell ist in der App enthalten und wird mit der Android-Komponente WebView angezeigt. Dafür lädt die App nichts aus dem Internet. Ab Version 2.6.0 kannst du die Ansicht in den App-Einstellungen ausschalten, dann nutzt die App WebView nicht. WebView stammt von Google und kann je nach Einstellung deines Handys Nutzungs- und Diagnosedaten an Google senden.</p>
 <h2>Google Play</h2>
 <p>Lädst du die App aus dem Play Store, verarbeitet Google Daten in eigener Verantwortung: <a href="https://policies.google.com/privacy">Datenschutzerklärung von Google</a>. Über die Play Console sehe ich zusammengefasste Statistiken sowie Absturz- und Fehlerberichte mit technischen Angaben wie Handymodell und Android-Version. Bewertungen sehe ich mit dem Namen, den du dort verwendest. Ich nutze das, um Fehler zu beheben (Art. 6 Abs. 1 Buchst. f DSGVO).</p>
 <p><strong>Testphase:</strong> Nimmst du an einem Test teil und gibst mir dafür deine E-Mail-Adresse, trage ich sie in die Testerliste der Play Console ein. Grundlage ist deine Einwilligung (Art. 6 Abs. 1 Buchst. a DSGVO). Du kannst sie jederzeit widerrufen. Nach dem Ende des Tests lösche ich die Liste.</p>
@@ -63,18 +72,19 @@ E-Mail: a_haeckelmoser@yahoo.de</p>
 </section>
 <section id="en" lang="en">
 <h1>Privacy Policy for the Campertronic app</h1>
-<p>Last updated: 30 December 2026</p>
+<p>Last updated: 31 December 2026</p>
 <p>This policy applies to the Android app Campertronic (com.levelsense.fluid). The German version above is the original.</p>
 <p><strong>Controller:</strong> Alexander Häckelmoser, email: a_haeckelmoser@yahoo.de</p>
 <ul>
 <li><strong>No account, no ads, no analytics.</strong> The app does not send your device list, settings or logs to the developer.</li>
 <li><strong>Bluetooth:</strong> The app talks directly to the devices you select. No server is involved. On Android 11 and older the system requires the location permission for Bluetooth scanning. The app does not determine or store your location.</li>
-<li><strong>Stored on your phone only:</strong> Bluetooth identifier, name and type of added devices, your markers in the camper view, app settings and a connection log of about 500 lines for troubleshooting. The app does not store the pairing PIN. Sensor backups and tank tables are saved only when you ask for it, to a location you choose. If Android backup is enabled, Android may back up app data to your Google account.</li>
-<li><strong>Firmware updates:</strong> When connecting to a device and on the firmware page, the app asks GitHub, Inc. (USA) over HTTPS whether new firmware is available. It downloads firmware only after you start the update. GitHub receives your IP address, the time, the requested address and a generic client identifier, but no device names, identifiers, PINs or readings. The legal basis is the legitimate interest in providing secure and up-to-date device software (Art. 6(1)(f) GDPR). You can turn off the automatic check in the update settings. See <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</li>
-<li><strong>3D view:</strong> The model is part of the app and is shown with Android System WebView. The app loads nothing from the internet for it. WebView is provided by Google and may send usage and diagnostic data to Google, depending on your phone's settings.</li>
+<li><strong>Cerbo drivers on your local network (version 2.6.0 and later, optional):</strong> Only when you open the driver page, the app sends a search request to the network your phone is connected to and shows the model, software version, serial number and IP address of Victron devices that answer. The list is not stored. To install a driver you enter the device's root password. The app sends it over an encrypted connection (SSH) to that device only, keeps it in memory while the page is open and does not store it. The app remembers the device's IP address and key fingerprint so it can warn you if a different device answers. It reads the software version, CAN ports and installed drivers, and transfers a driver only after you confirm. Drivers, their settings and backups stay on your device. The developer has no access to it.</li>
+<li><strong>Stored on your phone only:</strong> Bluetooth identifier, name and type of added devices, your markers in the camper view, app settings, the IP address and key fingerprint of Cerbo devices you signed in to, and a connection log of about 500 lines for troubleshooting. The app does not store the pairing PIN. Sensor backups and tank tables are saved only when you ask for it, to a location you choose. If Android backup is enabled, Android may back up app data to your Google account.</li>
+<li><strong>Firmware and Cerbo drivers:</strong> When connecting to a device and on the firmware page, the app asks GitHub, Inc. (USA) over HTTPS whether new firmware is available. When you open the driver page of a Cerbo, it asks for the latest driver version. It downloads firmware or drivers only after you start the installation. GitHub receives your IP address, the time, the requested address and a generic client identifier, but no device names, identifiers, PINs, passwords or readings. The legal basis is the legitimate interest in providing secure and up-to-date device software (Art. 6(1)(f) GDPR). You can turn off the automatic firmware check in the update settings. See <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</li>
+<li><strong>3D view:</strong> The model is part of the app and is shown with Android System WebView. The app loads nothing from the internet for it. From version 2.6.0 you can turn the view off in the app settings. WebView is provided by Google and may send usage and diagnostic data to Google, depending on your phone's settings.</li>
 <li><strong>Google Play:</strong> Google processes data under <a href="https://policies.google.com/privacy">its own privacy policy</a>. The developer sees aggregated statistics, crash reports with technical details, and public reviews. Email addresses of testers are used only for the tester list, based on consent, and deleted after the test.</li>
 <li><strong>Contact by email:</strong> Your details are used only to handle your request and deleted when they are no longer needed, unless the law requires them to be kept.</li>
-<li><strong>Deletion:</strong> Remove single devices in the app, or delete the app or its data to erase everything it stored on the phone. Android backups and files you saved yourself must be deleted separately.</li>
+<li><strong>Deletion:</strong> Remove single Bluetooth devices in the app, or delete the app or its data to erase everything it stored on the phone. Android backups and files you saved yourself must be deleted separately.</li>
 <li><strong>Your rights:</strong> Under the GDPR you may request access, rectification, erasure, restriction and data portability, object to processing based on legitimate interests, withdraw consent, and lodge a complaint with a supervisory authority. Please use the email address above.</li>
 </ul>
 </section>
